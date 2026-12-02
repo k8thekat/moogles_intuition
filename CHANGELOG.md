@@ -1,3 +1,155 @@
+# Version - 4.1.0-dev - [a149689](https://github.com/k8thekat/moogles_intuition/commit/a149689)
+## License metadata
+- *Claude AI-Assisted*
+
+### pyproject.toml
+- Updated `license` to the SPDX string `GPL-3.0-or-later`.
+	- setuptools drops the table form on 2027-02-18.
+- Added `license-files`.
+- Removed the license classifier.
+- Raised the `setuptools` minimum to `77.0`.
+
+## neko_devkit pin
+- *Claude AI-Assisted*
+
+### .github/workflows/changelog.yml
+- Moved the neko_devkit pin to v0.3.1.
+	- It writes the subject line as the theme for a commit with no theme line.
+
+## neko_devkit changelog
+- *Claude AI-Assisted*
+
+### .github/workflows/changelog.yml
+- Replaced with the neko_devkit workflow, pinned to v0.2.0.
+
+### .github/scripts/gen_changelog.py
+- Removed, `neko-changelog` replaces it.
+
+## Changelog workflow branch
+
+
+### .github/workflows/changelog.yml
+- Triggers on `development`, the branch the generator checks for; it was set to `developer`, which this repo does not have.
+
+## Changelog generator fixes
+
+
+### .github/scripts/gen_changelog.py *w/Claude
+- Version lookup searches for the first `# Version -` header instead of assuming line 0, and accepts the older `## Version -`.
+- Fixed the first line of every commit being dropped; `git log` was passed `'--format="%B"'`, and without a shell the quotes are literal.
+	- Theme headers were lost and a `$` first line was never skipped once a release spanned more than one commit.
+- Headers are one `#` deeper than the commit line and always spaced, so `# file.py` becomes `## file.py` and `## Sub` nests as `### Sub`.
+- Branch check uses `git branch --show-current` instead of the first line of `git branch`, which is alphabetical.
+- The branch error message reported the closed `changelog` file instead of the branch.
+
+## Added parameter passthrough from `GarlandTools.icon()` to `get_icon()`.
+- Minor lib import changes.
+- Minor documentation changes.
+- Added missing currency items to the `Currency` Enum.
+
+## Updates to ff14 Angler
+- Removed a duplicate property definition from Allagan Tools `Recipe` object.
+- Added "fish_map" property to `Angler` objects to map fish names to ids.
+- Added functionality to "parse" the enff14angler website locations into a JSON structured dict.
+- Added mooch information when getting location based fish data for `Angler` data.
+
+## Added Garlandtools URL to Fish/Fishing Spots
+- Added a new property to `Fishing` classes.
+
+## Fixed bug in Moogle.
+- Found a bug due to remaining attributes attached to our `Item` class and the `_mb_current`, `_mb_history` attributes from old code. Updated attributes and fixed related functions.
+
+## More XIVAPI updates and en.ff14angler website parsing fixes.
+- Updated the data types from CSV parsing.
+- Formatting changes during string conversion of objects and printing.
+- Added a new attribute to `Item`, called "recipe". Simply a "0" index of `JobRecipe`.
+- Updated AllaganTools classes to mimic the `Recipe` and `Item` classes respectively.
+- Updated documentation for AllaganTools classes.
+
+## XIVAPI Schme update
+- Added a new function called `csv_parse_v2` to handle the new XIVDatamining schema. They removed `types` and other information from the start of the csv files.
+- Added `use_v2` parameters to functions that could call `csv_parse` can now also call `csv_parse_v2`.
+- Organized a few functions alphabetically.
+- Fixed typo in `URL` table.
+
+## Typo in Urls.
+- F.....
+
+## XIVDatamining fix
+- Updated the file URLs for XIVAPI repo.
+- Added two variables called `LANGUAGE` and `BRANCH` for possible future changes in URLs.
+- Added a try/except logic check inside `Builder.file_validation` to deal with ConnectionErrors raised due to invalid URLs/requests.
+- Fixed a logic bug inside `Moogle.build` that could put the library in an unusable state after rebuilding the files.
+
+## New Features
+- Moved all "externally" fetched data to a new object called `External` for easier copying of data from object to object.
+- Added an `external` attribute and docstring documentation related to the change.
+- Updated all references to external data to their proper attributes.
+- Added a new property to `Recipe` objects called "total_ingredient_quantity"; which returns the total quantity of every ingredient in it's most base format.
+- Added a new "Moogle" class called `AllaganTools`; documentation is not entirely complete as this feature is still in development.
+- Added supporting data structures and files related to further development of `AllaganTools`.
+
+## Fishing update
+- Updated logic for `to_json()` function of base class `Object`.
+- Added a private attribute for storing an `Item ID`-> `[Fishing Spot IDs, ...]`
+	- Added logic to build ref array.
+- New private function called `_reference_dict_via_key()` to create the reference dict for Fishing Spots.
+- Updated `get_garlandtools_data()` docstring to match the logic to handle network request errors.
+- Updated `get_icon()` docstring to match the logic to handle data errors.
+- Updated `get_gathering_nodes()` docstring to match the logic to handle data errors.
+- Added a new private function for our `Fishing()` object called `_get_fishing_spots()` to use our new array with.
+- Renamed `_get_fishing_spot()` to `_get_fishing_spot_byid()` to better align with what it does.
+- Added `iter` and `len` support for the `Fishing()` object.
+
+## Added a version req for future releases.
+- Version locked "async-garlandtools" to `>=1.4.1` to handle the issue of `get_icon` failing on newer content items.
+- Version locked "async-universalis" to `>=5.0.1-dev` to handle the Enum changes for searching.
+
+## Minor formatting and functionality changes.
+- Updated async-garlandtools.
+- Added a `to_json` function to convert objects back into their raw format.
+- Changed the `id` attribute of `JobRecipe` to `recipe_id` to prevent attribute overlap from `Object` class.
+- Updated logic for `get_angler_data` to support Parent Zone name's along with area name and IDs.
+- Added a new data structure called `PartialItemData` to allow for creation of "generic" items with default JSON data values to create `Item` objects from them.
+	- This was to address the item `fccredit`.
+- Fixed logic error in `rebuilding_files` that was not removing old files thus causing a `FileExists` error.
+- Changed the parameter in `build` named `rebuild_data` to `relocate_data` to better explain what it is doing.
+- Added logic check for shop/trade shop information due to an ID value coming back non-numeric (eg. `fccredit`).
+
+## Minor update to FF14 Angler module
+- Updated Version Info and formatting changes
+- Sorted functions and updated docstrings.
+- Made tag functions staticmethods.
+
+## Minor update to the FF14 Angler module.
+- Added an `area_mapping` attribute to Angler to resolve a sub area's parent zone name.
+- Added a function to take a `location_id` and return the parent area name and sub area name and id.
+- Added attributes to `AnglerFish` related to the new zone information.
+
+## Fixed logic for `get_crafting_cost`
+- Updated the key value "ingredients" for `ShoppingItem` to "NotRequired".
+- Updated existing code using the TypedDict.
+
+## Formatting changes and class updates.
+- Changed enum values to be `snake_case`.
+- Updated all code to support enum changes.
+- Updated doc strings.
+- Fixed logic bug in `get_gathering_nodes` returning an empty array.
+- Fixed recursion bug in `Fishing` class init.
+- Added `item_ui_category` attribute to an `Item` to help identify currencies.
+
+#### Converter
+- Updated logic in `parse_shopping_data` and bumped sale_velocity_limit to `1`.
+
+#### MakePlace
+- Changed return type of `_parse_makeplace_json` from `list[Item]` to `list[InventoryItem]` to better track quantities/etc for partial craft calculations.
+- Formatted enums to `snake_case`
+- Moved `InventoryLocation` under `./ext/makeplace/_enums`.
+- Moved `AllagonToolsInventoryCSV` to `./ext/makeplace/_types`.
+
+#### FF14Angler
+- Updated `__repr__` logic in base class `PartialAngler`.
+
 # Version - 1.0.0-dev - [67db0a1](https://github.com/k8thekat/moogles_intuition/commit/67db0a1)
 ## First stable Dev Release
 - Updated documentation and added more modules to `__all__`.

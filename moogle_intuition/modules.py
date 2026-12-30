@@ -1660,11 +1660,18 @@ class Moogle(Generic):
         self._place_names = self._builder._load_json(path=DATA_PATH.joinpath("place_name.json"))
 
         # FF14 Angler related dict.
-        locs: tuple[dict[str, int], dict[int, str]] | None = await self._angler.get_location_id_mapping(include_inverted_map=True)
-        if locs is not None:
-            self._angler_loc_map = locs[0]
-            self._angler_invert_loc_map = locs[1]
-        self._angler_fish_map = await self._angler.get_fish_id_mapping()
+        # The maps stay `None` when FF14 Angler can't be reached, so the build still finishes without the site.
+        self._angler_loc_map = None
+        self._angler_invert_loc_map = None
+        self._angler_fish_map = None
+        try:
+            locs: tuple[dict[str, int], dict[int, str]] | None = await self._angler.get_location_id_mapping(include_inverted_map=True)
+            if locs is not None:
+                self._angler_loc_map = locs[0]
+                self._angler_invert_loc_map = locs[1]
+            self._angler_fish_map = await self._angler.get_fish_id_mapping()
+        except (aiohttp.ClientError, TimeoutError) as e:
+            LOGGER.error("<%s.%s> | Failed to reach FF14 Angler. | Exception: %s", __class__.__name__, "build", e)
 
         return self
 
@@ -3450,6 +3457,9 @@ class Fish(Object):
         super().__init__(data=data, moogle=moogle)
 
         self.item_id = data.get("item", 0)
+        # Both stay `None` when the build couldn't reach FF14 Angler, or the fish has no item.
+        self.angler_id = None
+        self.name = None
         if self._moogle._angler_fish_map is not None:
             try:
                 item_data: DataTypeAliases | None = self._moogle._items.get(str(self.item_id))
@@ -4019,6 +4029,8 @@ class FishingSpot(Object):
         """
         super().__init__(data=data, moogle=kwargs["moogle"])
         self._item: Item = item
+        # Stays `None` for a spot with no place name, and when the build couldn't reach FF14 Angler.
+        self._angler_loc_id = None
         self._repr_keys = [
             "gathering_level",
             "fishing_spot_category",

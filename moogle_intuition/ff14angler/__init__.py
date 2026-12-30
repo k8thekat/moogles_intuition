@@ -296,6 +296,9 @@ class Angler(PartialAngler):
         """
         url = "https://en.ff14angler.com/"
         fishing_html_data: Optional[bytes] = await self._request(url=url)
+        if fishing_html_data is None:
+            LOGGER.error("<%s.get_fish_id_mapping> failed to get data from url: %s", __class__.__name__, url)
+            return None
 
         soup = AnglerSoup(fishing_html_data, "html.parser")
         fish: dict[str, int] = {}

@@ -1,5 +1,7 @@
 from enum import IntEnum
 
+__all__ = ("InventoryLocation",)
+
 
 class InventoryLocation(IntEnum):
     """Enum for specifying Item Location in relation to the in game world.
@@ -38,7 +40,10 @@ class InventoryLocation(IntEnum):
     CRYSTALS = 11
     CURRENCY = 12
     ARMOIRE = 13
-    HOUSING_INTERIOR_PLACED = 90
-    HOUSING_INTERIOR_STORED = 91
-    HOUSING_EXTERIOR_PLACED = 92
-    HOUSING_EXTERIOR_STORED = 93
+    RETAINER = 14
+    HOUSING = 90
+    HOUSING_INTERIOR_PLACED = 91
+    HOUSING_INTERIOR_STORED = 92
+    HOUSING_EXTERIOR_PLACED = 93
+    HOUSING_EXTERIOR_STORED = 94
+    HOUSING_INTERIOR_APPEARANCE = 95

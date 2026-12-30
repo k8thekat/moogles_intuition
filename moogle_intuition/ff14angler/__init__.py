@@ -21,14 +21,18 @@ Software Foundation, 51 Franklin Street - Fifth Floor, Boston, MA
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
-from typing import TYPE_CHECKING, Any, Literal, NamedTuple, Optional, overload
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple, Optional, Union, overload
 
 import aiohttp
 import bs4
 from bs4.element import AttributeValueList, NavigableString
 
+from moogle_intuition.ff14angler._types import Baits, FishingData, FishingDataPartial, LocationData
+
 if TYPE_CHECKING:
+    import pathlib
     from collections.abc import AsyncGenerator, Iterator
     from types import TracebackType
     from typing import Self
@@ -40,7 +44,7 @@ if TYPE_CHECKING:
         _StrainableAttribute as bs4StrainableAttr,  # pyright: ignore[reportPrivateUsage]
     )
 
-    from ._types import Baits, FishingData
+    from ._types import Baits, FishingData, FishingDataPartial, LocationData
 
 
 __all__ = ("Angler", "AnglerBaits", "AnglerFish")
@@ -64,9 +68,9 @@ LOGGER: logging.Logger = logging.getLogger(__name__)
 
 class PartialAngler:
     _repr_keys: list[str]
-    _raw: FishingData | Baits
+    _raw: FishingDataPartial | Baits
 
-    def __init__(self, data: FishingData | Baits) -> None:
+    def __init__(self, data: FishingDataPartial | Baits) -> None:
         LOGGER.debug("<%s.__init__()>", __class__.__name__)
         self._raw = data
 
@@ -127,7 +131,7 @@ class Angler(PartialAngler):
 
         Parameters
         ----------
-        session: :class:`Optional[aiohttp.ClientSession]`, optional
+        session : :class:`Optional[aiohttp.ClientSession]`, optional
             A pre-existing `<aiohttp.ClientSession>` object if applicable, by default None.
 
         """
@@ -135,6 +139,7 @@ class Angler(PartialAngler):
         self._session = None
         self.area_mapping = None
         self._fish_map = None
+        # self._fishing_data: dict[str, FishingData] = self._load_json(path=pathlib.Path(__file__).parent.joinpath("ff14angler_fish.json"))
 
     async def __aenter__(self, session: Optional[aiohttp.ClientSession] = None) -> Self:  # noqa: D105
         self.__init__(session=session)
@@ -153,6 +158,17 @@ class Angler(PartialAngler):
         LOGGER.debug("<%s._clean_up> | Closing open `aiohttp.ClientSession` %s", __class__.__name__, self._session)
         if self._session is not None:
             await self._session.close()
+
+    def _load_json(self, path: pathlib.Path, **json_args: Any) -> dict[str, FishingData]:
+        if path.exists() is False:
+            msg = "<%s.%s> | The Path provided does not exist. | Path: %s"
+            raise FileNotFoundError(msg, __class__.__name__, "_load_json", path)
+        if path.is_dir() is True:
+            msg = "<%s.%s> | The Path provided is a directory. | Path: %s"
+            raise TypeError(msg, __class__.__name__, path)
+
+        data: dict[str, FishingData] = json.loads(path.read_bytes(), **json_args)
+        return data
 
     async def _request(self, url: str) -> Optional[bytes]:
         if self.session is None:
@@ -180,17 +196,19 @@ class Angler(PartialAngler):
             return None
         return await res.content.read()
 
-
     async def parse_enff14angler_locations(
-        self, *, batch_size: int = 5, delay: float = 60,
-    ) -> AsyncGenerator[dict[int, FishingData] | None]:
+        self,
+        *,
+        batch_size: int = 5,
+        delay: float = 60,
+    ) -> AsyncGenerator[dict[int, FishingDataPartial] | None]:
         """Parse every location from the en.ff14angler.com website.
 
         Parameters
         ----------
-        batch_size: :class:`int`, optional
+        batch_size : :class:`int`, optional
             How many location IDs to parse each cycle, by default 5.
-        delay: :class:`float`, optional
+        delay : :class:`float`, optional
             How many seconds to delay between cycles, by default 60.
 
 
@@ -207,13 +225,64 @@ class Angler(PartialAngler):
 
         count = 0
         for loc_id in loc_map.values():
-            res: dict[int, FishingData] | None = await self.get_location_fish_data(loc_id, None)
+            res: dict[int, FishingDataPartial] | None = await self.get_location_fish_data(loc_id, None)
             if res is not None:
                 yield res
             count += 1
             if count == batch_size:
                 await asyncio.sleep(delay)
                 count = 0
+
+    def build_enff14angler_json(self, data_source: pathlib.Path) -> dict[int, FishingData]:
+        """Parses location data from :class:`Self.parse_enff14angler_locations()`.
+
+        Parameters
+        ----------
+        data_source : :class:`pathlib.Path`
+            The directory of the data as JSON.
+
+        Returns
+        -------
+        :class:`dict[int, FishingData]`
+            All the FishingData combined into one dictionary, sorted by FishID.
+
+        """
+        data: dict[int, FishingData] = {}
+        if data_source.exists() is False:
+            return data
+
+        for file in data_source.iterdir():
+            res: dict[str, FishingDataPartial] = json.loads(file.read_bytes())
+            for key, value in res.items():
+                baits: dict[int, Baits] = value.get("baits")
+                # locations: dict[str, dict[str, int]] | None = data[int(key)].get("location")
+                new_locs: dict[str, dict[str, int]] | None = value.get("location")
+                if new_locs is None:
+                    continue
+
+                if int(key) not in data:
+                    for loc_k, loc_v in new_locs.items():
+                        temp: FishingData = {
+                            "fish_name": value.get("fish_name"),
+                            "restrictions": value.get("restrictions"),
+                            "locations": {
+                                next(iter(loc_v.values())): {"area": loc_k, "sub_area": next(iter(loc_v.keys())), "baits": baits},
+                            },
+                            "hook_time": value.get("hook_time"),
+                            "double_fish": value.get("double_fish"),
+                        }
+                        data.update({int(key): temp})
+
+                else:
+                    # get our existing locations data
+                    existing_data: FishingData | None = data.get(int(key))
+                    if existing_data is None:
+                        continue
+                    cur_locs: dict[int, LocationData] = existing_data.get("locations")
+                    for loc_k, loc_v in new_locs.items():
+                        cur_locs.update({next(iter(loc_v.values())): {"area": loc_k, "sub_area": next(iter(loc_v.keys())), "baits": baits}})
+
+        return dict(sorted(data.items(), key=lambda item: item[0]))
 
     async def get_fish_locations(self, fish_id: int) -> Optional[list[int]]:
         """Retrieves the data related to the `fish_id` parameters fishing spots on FF14 Angler website.
@@ -223,7 +292,7 @@ class Angler(PartialAngler):
 
         Parameters
         ----------
-        fish_id: :class:`int`
+        fish_id : :class:`int`
             The FF14 Angler Fish ID to search for and get the FF14 Angler fishing spots.
 
         Returns
@@ -325,16 +394,16 @@ class Angler(PartialAngler):
         return fish
 
     @overload
-    async def get_location_fish_data(self, location_id: int, fish_id: int = ...) -> Optional[FishingData]: ...
+    async def get_location_fish_data(self, location_id: int, fish_id: int = ...) -> Optional[FishingDataPartial]: ...
 
     @overload
-    async def get_location_fish_data(self, location_id: int, fish_id: None = ...) -> Optional[dict[int, FishingData]]: ...
+    async def get_location_fish_data(self, location_id: int, fish_id: None = ...) -> Optional[dict[int, FishingDataPartial]]: ...
 
     async def get_location_fish_data(
         self,
         location_id: int,
         fish_id: Optional[int] = None,
-    ) -> Optional[dict[int, FishingData] | FishingData]:
+    ) -> Optional[dict[int, FishingDataPartial] | FishingDataPartial]:
         """Retrieve FF14 Angler data from `https://en.ff14angler.com/spot/[location_id]` via `aiohttp.ClientSession.get()`.
 
         - Parses the data into a dictionary keyed off the {:class:`int` : :class:`FishingDataTyped`}
@@ -345,9 +414,9 @@ class Angler(PartialAngler):
 
         Parameters
         ----------
-        location_id: :class:`int`
+        location_id : :class:`int`
             The Location ID from FF14angler.com website.
-        fish_id: :class:`int`, optional
+        fish_id : :class:`int`, optional
             The Fish ID to pick out of the location data, if any.
 
         Returns
@@ -369,7 +438,7 @@ class Angler(PartialAngler):
         soup = AnglerSoup(fishing_html_data, "html.parser")
         # ID is the ff14 angler fishing ID, each entry is a dictionary containing
         #    name, TackleID->percent, Restrictions
-        fishing_data: dict[int, FishingData] = {}
+        fishing_data: dict[int, FishingDataPartial] = {}
 
         # get the available fish, skipping headers/etc
         info_section: Optional[CustomTag] = soup.find(class_="info_section list")
@@ -535,7 +604,6 @@ class Angler(PartialAngler):
             fish_index = -1
             # Example: ...<a class="clear_icon" href="/bait/1073" title="metal spinner">...
             for index in range(3, len(fish_entries), 2):
-
                 cur_fish_entry: Optional[CustomTag] = fish_entries[index].find("a")
                 # poss_fish_name: Optional[_AttributeValue] = cur_fish_entry.get("title")
                 if cur_fish_entry is None:
@@ -635,7 +703,7 @@ class Angler(PartialAngler):
         self,
         *,
         include_inverted_map: bool = False,
-    ) -> Optional[tuple[dict[str, int], dict[int, str]]] | Optional[dict[str, int]]:
+    ) -> Union[tuple[dict[str, int], dict[int, str]], dict[str, int], None]:
         """Fetches the Location ID values and names from `FF14Angler` Location dropdown container on the main page.
 
         This also builds our :class:`Self.area_mapping` attribute.
@@ -648,7 +716,7 @@ class Angler(PartialAngler):
 
         Parameters
         ----------
-        include_inverted_map: :class:`bool`
+        include_inverted_map : :class:`bool`
             If you want an additional dict array with the key, value pairs inverted to `{value : key}`.
             - Data structure is inverted to `{location_id[int]: location_name[str]}`
             - The data return is a tuple of the original array and the inverted array.
@@ -724,7 +792,7 @@ class Angler(PartialAngler):
 
         Parameters
         ----------
-        tag: :class:`bs4.Tag`
+        tag : :class:`bs4.Tag`
             A generic `bs4.Tag` class.
 
         Returns
@@ -744,7 +812,7 @@ class Angler(PartialAngler):
 
         Parameters
         ----------
-        tag: :class:`bs4.Tag`
+        tag : :class:`bs4.Tag`
             A generic `bs4.Tag` class.
 
         Returns
@@ -764,7 +832,7 @@ class Angler(PartialAngler):
 
         Parameters
         ----------
-        location_id: :class:`int`
+        location_id : :class:`int`
             The location ID to search for.
 
         Returns
@@ -796,7 +864,7 @@ class Angler(PartialAngler):
 
         Parameters
         ----------
-        fish_name: :class:`str`
+        fish_name : :class:`str`
             The name of the fish to lookup.
 
         Returns
@@ -922,9 +990,9 @@ class AnglerBaits(PartialAngler):
 
     Attributes
     ----------
-    bait_name: :class:`str`
+    bait_name : :class:`str`
         The name of the FF14 bait.
-    hook_percent: :class:`float | int`
+    hook_percent : :class:`float | int`
         The percent chance catch, if using the specified `bait_name` for the `<AnglerFish>` class.
         - Think `0 = 0%` to `1 = 100%` |
 
@@ -938,7 +1006,7 @@ class AnglerBaits(PartialAngler):
 
         Parameters
         ----------
-        data: :class:`BaitsTyped`
+        data : :class:`BaitsTyped`
             The FF14 Angler bait data.
 
         """
@@ -956,34 +1024,34 @@ class AnglerFish(PartialAngler):
 
     Attributes
     ----------
-    spot: :class:`dict[str, dict[str, int]]`, optional
+    spot : :class:`dict[str, dict[str, int]]`, optional
         The Fishing Spot information, by default is None.
-    item_id: :class:`int`
+    item_id : :class:`int`
         The Item ID in relation to FF14Angler Fish IDs.
-    fish_name: :class:`str`
+    fish_name : :class:`str`
         The name of the fish.
     resitrctions: list[str]
         Any restrictions the Fish may have, such as Time of Day, Weather or ???(UNK).
-    hook_time: :class:`str`, optional
+    hook_time : :class:`str`, optional
         The average time in seconds it takes for the fish to bite.
-    double_fish: :class:`int`
+    double_fish : :class:`int`
         The number of fish returned when using "Double Hook" Fishing action.
-    baits: :class:`dict[int, AnglerBaits]`
+    baits : :class:`dict[int, AnglerBaits]`
         The baits used to hook the fish separated by the ID of the bait in relation to FF14Angler bait IDs.
 
     Property
     ---------
-    ff14angler_url: :class:`str`
+    ff14angler_url : :class:`str`
         The FF14 Angler URL for the Fish.
-    ff14angler_spot_url: :class:`str`
+    ff14angler_spot_url : :class:`str`
         The FF14 Angler URL for the Spot.
-    sub_area_name: :class:`str`, optional
+    sub_area_name : :class:`str`, optional
         The Sub Area name if applicable.
-    sub_area_id: :class:`int`, optional
+    sub_area_id : :class:`int`, optional
         The Sub Area ID if applicable.
-    area_name: :class:`str`, optional
+    area_name : :class:`str`, optional
         The Area name if applicable.
-    area_id: :class:`int`, optional
+    area_id : :class:`int`, optional
         The Area ID if applicable.
 
     """
@@ -1033,16 +1101,16 @@ class AnglerFish(PartialAngler):
         """Returns the Parent Area name if applicable."""
         return self._area_name
 
-    def __init__(self, item_id: int, data: FishingData, spot: Optional[dict[str, dict[str, int]]] = None) -> None:
+    def __init__(self, item_id: int, data: FishingDataPartial, spot: Optional[dict[str, dict[str, int]]] = None) -> None:
         """Build your :class:`AnglerFish` object.
 
         Parameters
         ----------
-        item_id: :class:`int`
+        item_id : :class:`int`
             The FF14 Angler fish id.
-        data: :class:`FishingData`
+        data : :class:`FishingData`
             The FF14 Angler fish data.
-        spot: :class:`Optional[dict[str, dict[str, int]]]`, optional
+        spot : :class:`Optional[dict[str, dict[str, int]]]`, optional
             The FF14 Angler Fishing Spot information, by default None.
 
         """

@@ -35,22 +35,19 @@ GitHub = "https://github.com/k8thekat/moogles_intuition"
 [tool.ruff]
 target-version = "py312"
 line-length = 140
+extend-exclude = ["local.py"] # Local scratch/testing file, not part of the package.
 select = ["ALL"]
 ignore = [
-    "ANN401",
-    "ASYNC240", # Because Umbra said "f anyio~"
-    "C901", # Too complex functions.
     "D401", # Ignore "Imperative Mood" statement for docstrings.
     "ERA001", #Ignore commented out code.
     "FIX002", # Ignore TODO's telling you to "fix them".
-    "FBT001", # Ignore "bool" type arguments and limited functionality statement.
-    "FBT002", # Ignore "bool" type arguments and limited functionality statement.
     "F401",
     "F402",
     "F403",
     "F405",
     "PERF203",
     "PLR",
+    "PGH004", # No specific ruff code.
     "RUF001",
     "RUF002", # The character U+2013 "–" could be confused with the ASCII character U+002d "-", which is more common in source code.
     "RUF003", # The character U+2013 "–" could be confused with the ASCII character U+002d "-", which is more common in source code, this is for "COMMENTS"
@@ -58,12 +55,18 @@ ignore = [
     "RUF052", # for filtering "local dummy variable is accessed" eg. - vars using `_`
     "SIM105",
     "SLF001", # private function/attribute usage outside of the class it was defined.
+    "TD002", # Ignore TODO's not having a link/url to an issue.
     "TD003", # Ignore TODO's not having a link/url to an issue.
-    "T201", # Ignore print statements.
     "TRY400", # Ingoring forced `logging.exception` statement's when using try/except.
+    "T201", # Ignore print statements.
     "UP007",
     "UP034",
     "UP045", # Type var `Optional[X]` vs `X | None`
+    "ANN401",
+    "ASYNC240", # Because Umbra said "f anyio~"
+    "C901", # Too complex functions.
+    "FBT001", # Ignore "bool" type arguments and limited functionality statement.
+    "FBT002", # Ignore "bool" type arguments and limited functionality statement.
 ]
 
 [tool.ruff.lint.isort]
@@ -78,16 +81,24 @@ fixture-parentheses = false
 mark-parentheses = false
 parametrize-names-type = "tuple"
 
+[tool.ruff.format]
+preview = true # Matches the editor's format preview, which keeps hugged brackets eg. `"\n".join([`.
+
 [tool.pyright]
 venvPath = "."
 venv = ".venv"
 typeCheckingMode = "strict"
 pythonVersion = "3.12"
-exclude = ["logs/**", "**/.venv/**", "**/.vscode-server/", "/usr/*"]
+exclude = ["logs/**", "**/.venv/**", "**/.vscode-server/", "/usr/*", "**/node_modules", "**/__pycache__", "**/.*", "local.py"]
 include = ["moogle_intuition"]
 useLibraryCodeForTypes = true
 reportIncompatibleMethodOverride = false
 reportPrivateUsage = false # I do this because of using lot's of functions for data handling inside of `Moogle`.
+
+# Settings for the Claude Code end-of-turn check hook (Claude_Tools `check_code.py`).
+[tool.check_code]
+skip_pyright = ["local.py"] # The hook hands pyright the files directly, which bypasses `[tool.pyright] exclude`.
+skip_style = ["local.py"]
 
 [tool.setuptools]
 packages = ["moogle_intuition"]
@@ -99,3 +110,8 @@ version = { attr = "moogle_intuition.__version__" }
 [build-system]
 requires = ["setuptools>=77.0"]
 build-backend = "setuptools.build_meta"
+
+[dependency-groups]
+dev = [
+    "asqlite>=2.0.0",
+]

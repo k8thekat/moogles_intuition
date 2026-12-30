@@ -28,7 +28,7 @@ class Baits(TypedDict):
     hook_percent: float | int | str
 
 
-class FishingData(TypedDict):
+class FishingDataPartial(TypedDict):
     fish_name: str
     restrictions: list[str]
     hook_time: Optional[str]
@@ -36,3 +36,17 @@ class FishingData(TypedDict):
     baits: dict[int, Baits]
     location: NotRequired[dict[str, dict[str, int]] | None]
 
+
+class FishingData(TypedDict):
+    fish_name: str
+    restrictions: list[str]
+    hook_time: Optional[str]
+    double_fish: int
+    # baits: dict[int, Baits]
+    locations: dict[int, LocationData]
+
+
+class LocationData(TypedDict):
+    area: str
+    sub_area: str
+    baits: dict[int, Baits]

@@ -23,7 +23,7 @@ from __future__ import annotations
 import copy
 import csv
 import logging
-from typing import TYPE_CHECKING, ClassVar, Literal, NamedTuple, Optional, Unpack
+from typing import TYPE_CHECKING, ClassVar, Literal, NamedTuple, Optional, Unpack, overload
 
 from moogle_intuition import Item as MoogleItem, Moogle, Recipe as MoogleRecipe
 from moogle_intuition.errors import MoogleLookupError
@@ -35,7 +35,7 @@ from ._enums import InventoryLocation
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    from moogle_intuition._types import ItemData, ObjectParams, RecipeData, RecipeLookUpData
+    from moogle_intuition._types import CurMarketBoardParams, ItemData, ObjectParams, RecipeData, RecipeLookUpData, ShoppingItem
     from moogle_intuition.ext.allagan_tools._types import AllaganToolsData
     from moogle_intuition.modules import DataTypeAliases
 
@@ -54,11 +54,23 @@ ATOOLS_OMIT_INV_LOCS: list[InventoryLocation] = [
     InventoryLocation.ARMORY,
     InventoryLocation.EQUIPPED_GEAR,
 ]
+"""Default Omitted Inventory Locations:
+```
+    InventoryLocation.FREE_COMPANY,
+    InventoryLocation.CURRENCY,
+    InventoryLocation.CRYSTALS,
+    InventoryLocation.GLAMOUR_CHEST,
+    InventoryLocation.MARKET,
+    InventoryLocation.ARMOIRE,
+    InventoryLocation.ARMORY,
+    InventoryLocation.EQUIPPED_GEAR
+```
+"""
 
 ATOOLS_OMIT_ITEM_NAMES: list[str] = []
 DATETIMEFMT: str = "%d/%m | %H:%M(%Z)"
 
-__all__ = ("ATOOLS_OMIT_INV_LOCS", "ATOOLS_OMIT_ITEM_NAMES", "AllaganTools", "InventoryItem", "Recipe")
+__all__ = ("ATOOLS_OMIT_INV_LOCS", "ATOOLS_OMIT_ITEM_NAMES", "AllaganTools", "InventoryItem", "InventoryRecipe")
 __version__ = "1.0.1"
 
 
@@ -75,13 +87,48 @@ version_info: VersionInfo = VersionInfo(major=1, minor=0, revision=1, release_le
 class AllaganTools(Moogle):
     """An expanded handler similar to :class:`Moogle`; but has the ability to parse `Allagan Tools` CSV data."""
 
+    @overload
+    def get_inv_item(self, item: str, *, limit_results: Literal[1], match: int = ...) -> InventoryItem: ...
+
+    @overload
+    def get_inv_item(self, item: str, *, limit_results: int = ...) -> list[InventoryItem]: ...
+
+    def get_inv_item(self, item: str, *, limit_results: int = 10, match: int = 80) -> InventoryItem | list[InventoryItem]:
+        """Retrieves a possible match to the `item_name` or `item_id` parameter as an FFXIV Item.
+
+        Parameters
+        ----------
+        item : :class:`str`
+            Search for a Final Fantasy 14 Item, by name or item id.
+        match : :class:`int`, optional
+            The percentage required for the Fuzzy match comparison, by default 80.
+        limit_results : :class:`int`, optional
+            You can limit the number of results if needed; otherwise it will return the only 10 entries by default.
+
+        Returns
+        -------
+        :class:`Item | list[Item]`
+            A list or single entry of an Item.
+
+        Raises
+        ------
+        :class:`MoogleLookupError`
+            If we are unable to find the item parameter provided for any reason.
+
+        """
+        res: MoogleItem | list[MoogleItem] = super().get_item(item=item, limit_results=limit_results, match=match)  # pyright: ignore[reportArgumentType]
+        if isinstance(res, list):
+            return [InventoryItem.from_obj(entry) for entry in res]  # pyright: ignore[reportUnknownArgumentType, reportUnknownVariableType]
+
+        return InventoryItem.from_obj(res)
+
     # Handles interactions with AllaganTools CSV data and Moogles Intuition as a separate class.
     def parse_atools_csv(
         self,
         data: bytes | str,
         *,
-        omit_item_names: Optional[list[str]] = None,
-        omit_inv_locs: Optional[list[InventoryLocation]] = None,
+        omit_item_names: Optional[list[str]] = ATOOLS_OMIT_ITEM_NAMES,
+        omit_inv_locs: Optional[list[InventoryLocation]] = ATOOLS_OMIT_INV_LOCS,
     ) -> list[InventoryItem]:
         r"""Parse a Allagon Tools Inventory CSV.
 
@@ -90,14 +137,13 @@ class AllaganTools(Moogle):
 
         Parameters
         ----------
-        data: :class:`bytes | str `
+        data : :class:`bytes | str `
             The source of the CSV file data. This assumes the data structure of the CSV file is using `\n` as a seperator for rows.
-        omit_inv_locs: :class:`Optional[list[InventoryLocationEnum]]`, optional
-            The inventory location of the item to omit from our returned list, by default is None.
-            - If `None`, will use the global `ATOOLS_OMIT_INV_LOCS`.
-        omit_item_names: :class:`Optional[list[str]]`, optional
-            Any item names to omit such as `Free Company Credits` as it's not apart of the XIV Item.json, by default [].
-            - If `None`, will use the global `ATOOLS_OMIT_ITEM_NAMES`.
+        omit_inv_locs : :class:`Optional[list[InventoryLocationEnum]]`, optional
+            The inventory location of the item to omit from our returned list, by default is :variable:`ATOOLS_OMIT_INV_LOCS`.
+        omit_item_names : :class:`Optional[list[str]]`, optional
+            Any item names to omit such as `Free Company Credits` as
+            it's not apart of the XIV Item.json, by default :variable:`ATOOLS_OMIT_ITEM_NAMES`.
 
         Returns
         -------
@@ -111,10 +157,10 @@ class AllaganTools(Moogle):
         keys = data.split("\n")[0]
 
         if omit_inv_locs is None:
-            omit_inv_locs = ATOOLS_OMIT_INV_LOCS
+            omit_inv_locs = []
 
         if omit_item_names is None:
-            omit_item_names = ATOOLS_OMIT_ITEM_NAMES
+            omit_item_names = []
 
         # Keys= "Favorite?", "Icon", "Name", "Type", "Total Quantity Available", "Source", "Inventory Location"
         # We know the structure of res to be Iterator[AllagonToolsInventoryCSV].
@@ -125,32 +171,35 @@ class AllaganTools(Moogle):
         LOGGER.debug(
             "<%s.%s> | Reading CSV data. | keys: %s | data size: %s",
             __class__.__name__,
-            "_parse_atools_csv",
+            "parse_atools_csv",
             _keys,
             len(data[len(keys) :]),
         )
         inventory: list[InventoryItem] = []
         for entry in res:
             if entry["name"].lower().startswith("free company credits") or entry["name"].lower() in omit_item_names:
-                LOGGER.debug("<%s.%s> | Skipping entry. | entry: %s", __class__.__name__, "_parse_atools_csv", entry["name"])
+                LOGGER.debug("<%s.%s> | Skipping entry. | entry: %s", __class__.__name__, "parse_atools_csv", entry["name"])
                 continue
             # Given we are using item names; there is a "small" chance it will return incorrect items
             # but it should find everything as it's directly from the game.
             try:
-                item: MoogleItem = self.get_item(item=entry["name"], limit_results=1, match=95)
+                found: MoogleItem = self.get_item(item=entry["name"], limit_results=1, match=95)
             except MoogleLookupError:
-                LOGGER.warning("<%s.%s> | Failed to lookup item name. | item: %s", __class__.__name__, "_parse_atools_csv", entry["name"])
+                LOGGER.warning("<%s.%s> | Failed to lookup item name. | item: %s", __class__.__name__, "parse_atools_csv", entry["name"])
                 continue
 
-            inv_item: InventoryItem | None = InventoryItem.from_obj(obj=item, **entry)
+            # Build from the CSV row so the item keeps its quantity, quality, source and inventory location.
+            item: InventoryItem = InventoryItem.from_obj(found, **entry)
+
+            # inv_item: InventoryItem | None = InventoryItem.from_obj(obj=item, **entry)
             # if inv_item is None:
             #     LOGGER.warning(
-            #         "<%s.%s> | Failed to convert Item -> InventoryItem. | item: %s", __class__.__name__, "_parse_atools_csv", item,
+            #         "<%s.%s> | Failed to convert Item -> InventoryItem. | item: %s", __class__.__name__, "parse_atools_csv", item,
             #     )
             #     continue
             # If we have inventory locations to omit and our item is NOT in that list of locations, lets add it to our results.
-            if inv_item.location not in omit_inv_locs:
-                inventory.append(inv_item)
+            if item.location not in omit_inv_locs:
+                inventory.append(item)
 
         return inventory
 
@@ -160,17 +209,17 @@ class InventoryItem(MoogleItem):
 
     Attributes
     ----------
-    name: :class:`str`
+    name : :class:`str`
         The name of the item.
-    id: :class:`int`
+    id : :class:`int`
         The item ID.
-    quality: :class:`Literal["HQ", "NQ"]`
+    quality : :class:`Literal["HQ", "NQ"]`
         The quality of the item, either HQ or NQ.
-    quantity: :class:`int`
+    quantity : :class:`int`
         The number of said item from the CSV data.
-    source: :class:`str`
+    source : :class:`str`
         Who has the item, typically a character, retainer or FC name.
-    location: :class:`InventoryLocationEnum`
+    location : :class:`InventoryLocationEnum`
         What type of inventory the item is located, such as Bag, Saddlebag, Glamour chest...
 
     """
@@ -182,7 +231,7 @@ class InventoryItem(MoogleItem):
     source: str
     location: InventoryLocation
 
-    _jobrecipes: Optional[MoogleJobRecipe | JobRecipe]
+    _jobrecipes: Optional[MoogleJobRecipe | InventoryJobRecipe]
 
     _locations: ClassVar[dict[str, InventoryLocation]] = {
         "armory": InventoryLocation.ARMORY,
@@ -204,16 +253,16 @@ class InventoryItem(MoogleItem):
         "housing exterior storeroom": InventoryLocation.HOUSING_EXTERIOR_STORED,
     }
 
-    def __init__(self, data: ItemData, atools_data: AllaganToolsData, **kwargs: Unpack[ObjectParams]) -> None:
+    def __init__(self, data: ItemData, atools_data: Optional[AllaganToolsData] = None, **kwargs: Unpack[ObjectParams]) -> None:
         """Build your InventoryItem object.
 
         Parameters
         ----------
-        data: :class:`ItemData`
+        data : :class:`ItemData`
             The JSON data from XIV Item JSON.
-        atools_data: :class:`ItemData`
+        atools_data : :class:`ItemData`
             The JSON data from Allagan Tools CSV parsing.
-        **kwargs: :class:`Unpack[ObjectParams]`
+        **kwargs : :class:`Unpack[ObjectParams]`
             Any additional functionality such as a :class:`Angler` object or :class:`UniversalisAPI` object.
             - By default the :class:`Moogle` object is required for functionality.
 
@@ -227,12 +276,15 @@ class InventoryItem(MoogleItem):
             "total_quantity_available",
             "type",
         )
+        if atools_data is None:
+            atools_data = {}
+
         for key in __slots__:
-            value: Optional[int | bool | str] = atools_data.get(key, None)
-            if value is None:
-                continue
+            value: Optional[int | bool | str] = atools_data.get(key)
 
             if key.lower() == "type":
+                if value is None:
+                    self.quality = "NQ"
                 if isinstance(value, str) and value.lower() == "nq":
                     self.quality = "NQ"
 
@@ -240,10 +292,17 @@ class InventoryItem(MoogleItem):
                     self.quality = "HQ"
 
             elif key.lower() == "total_quantity_available":
+                if value is None:
+                    self.quantity = 1
+                    continue
                 self.quantity = int(value)
 
-            elif key.lower() == "inventory_location" and isinstance(value, str):
-                self.location = self._convert_inv_loc_to_enum(location=value)
+            elif key.lower() == "inventory_location":
+                if value is None:
+                    self.location = InventoryLocation.NULL
+                    continue
+                if isinstance(value, str):
+                    self.location = self._convert_inv_loc_to_enum(location=value)
 
             else:
                 setattr(self, key, value)
@@ -274,10 +333,9 @@ class InventoryItem(MoogleItem):
         new_data["total_quantity_available"] = self.quantity
         new_data["source"] = self.source
         new_data["type"] = self.quality
-        new = InventoryItem(self._raw, atools_data=new_data, moogle=self._moogle) # pyright: ignore[reportArgumentType] # I am unsure how to narrow the scope of the `self._raw` for an Item.
+        new = InventoryItem(self._raw, atools_data=new_data, moogle=self._moogle)  # pyright: ignore[reportArgumentType] # I am unsure how to narrow the scope of the `self._raw` for an Item.
         new._external = self.external
         return new
-
 
     @staticmethod
     def _convert_inv_loc_to_enum(location: str) -> InventoryLocation:
@@ -285,7 +343,7 @@ class InventoryItem(MoogleItem):
 
         Parameters
         ----------
-        location: :class:`str`
+        location : :class:`str`
             The inventory location string.
 
         Returns
@@ -306,9 +364,9 @@ class InventoryItem(MoogleItem):
 
         Parameters
         ----------
-        obj: :class:`MoogleItem`
+        obj : :class:`MoogleItem`
             An existing Moogle Item object to be converted.
-        **data: :class:`Unpack[AllaganToolsData]`, optional
+        **data : :class:`Unpack[AllaganToolsData]`, optional
             All keys in :class:`AllaganToolsData` are optional, default values will be filled in.
             ```
             "inventory_location" = "NULL"
@@ -334,7 +392,7 @@ class InventoryItem(MoogleItem):
         return new
 
     @property
-    def jobrecipes(self) -> Optional[JobRecipe]:
+    def jobrecipes(self) -> Optional[InventoryJobRecipe]:
         """Any recipe information stored in seperately attached attributes related to the :class:`Item`, if applicable.
 
         Returns
@@ -344,13 +402,13 @@ class InventoryItem(MoogleItem):
 
         """
         if type(self._jobrecipes) is MoogleJobRecipe:
-            return JobRecipe.from_obj(self._jobrecipes)
-        if type(self._jobrecipes) is JobRecipe:
+            return InventoryJobRecipe.from_obj(self._jobrecipes)
+        if type(self._jobrecipes) is InventoryJobRecipe:
             return self._jobrecipes
         return None
 
     @property
-    def recipe(self) -> Optional[Recipe]:
+    def recipe(self) -> Optional[InventoryRecipe]:
         """The first job specific recipe, if applicable.
 
         Returns
@@ -360,10 +418,10 @@ class InventoryItem(MoogleItem):
 
         """
         if self._jobrecipes is not None:
-            return Recipe.from_obj(self._jobrecipes[0])
+            return InventoryRecipe.from_obj(self._jobrecipes[0])
         return self._jobrecipes
 
-    def _get_item_job_recipes(self, item_id: int) -> JobRecipe | None:
+    def _get_item_job_recipes(self, item_id: int) -> InventoryJobRecipe | None:
         LOGGER.debug(
             "<%s.%s> | Searching... Job Recipe by Item ID: %s | Entries: %s",
             __class__.__name__,
@@ -376,37 +434,114 @@ class InventoryItem(MoogleItem):
         if data is None or "CRP" not in data:
             return None
 
-        return JobRecipe(data=data, item=self, moogle=self._moogle)
+        return InventoryJobRecipe(data=data, item=self, moogle=self._moogle)
+
+    def get_recipes(self) -> Optional[list[InventoryRecipe]]:
+        """Fetches all Recipe objects that this :class:`Item` is an ingredient for.
+
+        Returns
+        -------
+        :class:`Optional[list[Recipe]]`
+            A list of :class:`Recipe` objects pre populated related to this :class:`Item`.
+
+        """
+        recipe_ids: list[int] | None = self.material_for
+        results: list[InventoryRecipe] = []
+
+        if recipe_ids is None:
+            return None
+
+        for entry in recipe_ids:
+            try:
+                data: Optional[DataTypeAliases] = self._moogle._recipes.get(str(entry), None)
+                if data is None or "item_result" not in data:
+                    LOGGER.warning("<%s.%s> | Failed to find a Recipe ID. | Recipe ID: %s", __class__.__name__, "get_recipes", entry)
+                    continue
+                item_data: Optional[DataTypeAliases] = self._moogle._items.get(str(data["item_result"]))
+                if item_data is None or ("equip_slot_category") not in item_data:
+                    LOGGER.warning(
+                        "<%s.%s> | Failed to find the Item Result. | Recipe ID: %s | Item ID: %s",
+                        __class__.__name__,
+                        "get_recipes",
+                        entry,
+                        data["item_result"],
+                    )
+                    continue
+
+                item: InventoryItem = InventoryItem(data=item_data, moogle=self._moogle)
+                res = InventoryRecipe(recipe_id=str(entry), data=data, item=item, moogle=self._moogle)
+
+            except MoogleLookupError:
+                LOGGER.warning("<%s.%s> | Failed to find a Recipe ID. | Recipe ID: %s", __class__.__name__, "get_recipes", entry)
+                continue
+            if res not in results:
+                results.append(res)
+        return results if len(results) > 0 else None
 
 
-class JobRecipe(MoogleJobRecipe):
+class InventoryJobRecipe(MoogleJobRecipe):
+    """A represensation of Job specific information related to a Final Fantasy 14 Item.
+
+    .. note::
+        Each Disciple of Hand has an attribute and related :class:`Recipe` information, if applicable.
+        - Supports iteration to access Job specific :class:`Recipe` objects.
+
+
+    .. note::
+        Inherits attributes and functions from :class:`Object`.
+
+
+    Attributes
+    ----------
+    CRP : :class:`Optional[InventoryRecipe]`
+        The InventoryRecipe specific for the job of a Carpenter, if applicable.
+    BSM : :class:`Optional[InventoryRecipe]`
+        The InventoryRecipe specific for the job of a Blacksmith, if applicable.
+    ARM : :class:`Optional[InventoryRecipe]`
+        The InventoryRecipe specific for the job of a Armorsmith, if applicable.
+    GSM : :class:`Optional[InventoryRecipe]`
+        The InventoryRecipe specific for the job of a Goldsmith, if applicable.
+    LTW : :class:`Optional[InventoryRecipe]`
+        The InventoryRecipe specific for the job of a Leatherworker, if applicable.
+    WVR : :class:`Optional[InventoryRecipe]`
+        The InventoryRecipe specific for the job of a Weaver, if applicable.
+    ALC : :class:`Optional[InventoryRecipe]`
+        The InventoryRecipe specific for the job of a Alchemist, if applicable.
+    CUL : :class:`Optional[InventoryRecipe]`
+        The InventoryRecipe specific for the job of a Culinarian, if applicable.
+
+    """
+
     _item: MoogleItem | InventoryItem
-    CRP: Optional[MoogleRecipe | Recipe]
-    "Carpenter related Job Recipe, if applicable."
-    BSM: Optional[MoogleRecipe | Recipe]
-    "Blacksmith related Job Recipe, if applicable."
-    ARM: Optional[MoogleRecipe | Recipe]
-    "Armorsmith related Job Recipe, if applicable."
-    GSM: Optional[MoogleRecipe | Recipe]
-    "Goldsmith related Job Recipe, if applicable."
-    LTW: Optional[MoogleRecipe | Recipe]
-    "Leatherworker related Job Recipe, if applicable."
-    WVR: Optional[MoogleRecipe | Recipe]
-    "Weaver related Job Recipe, if applicable."
-    ALC: Optional[MoogleRecipe | Recipe]
-    "Alchemist related Job Recipe, if applicable."
-    CUL: Optional[MoogleRecipe | Recipe]
-    "Culinarian related Job Recipe, if applicable."
+    CRP: Optional[MoogleRecipe | InventoryRecipe]
+    "The `InventoryRecipe` specific for the job of a Carpenter, if applicable."
+    BSM: Optional[MoogleRecipe | InventoryRecipe]
+    "The `InventoryRecipe` specific for the job of a Blacksmith, if applicable."
+    ARM: Optional[MoogleRecipe | InventoryRecipe]
+    "The `InventoryRecipe` specific for the job of a Armorsmith, if applicable."
+    GSM: Optional[MoogleRecipe | InventoryRecipe]
+    "The `InventoryRecipe` specific for the job of a Goldsmith, if applicable."
+    LTW: Optional[MoogleRecipe | InventoryRecipe]
+    "The `InventoryRecipe` specific for the job of a Leatherworker, if applicable."
+    WVR: Optional[MoogleRecipe | InventoryRecipe]
+    "The `InventoryRecipe` specific for the job of a Weaver, if applicable."
+    ALC: Optional[MoogleRecipe | InventoryRecipe]
+    "The `InventoryRecipe` specific for the job of a Alchemist, if applicable."
+    CUL: Optional[MoogleRecipe | InventoryRecipe]
+    "The `InventoryRecipe` specific for the job of a Culinarian, if applicable."
 
     def __init__(self, data: RecipeLookUpData, item: InventoryItem, **kwargs: Unpack[ObjectParams]) -> None:
-        """Build your :class:`JobRecipe` obj.
+        """Build your `InventoryJobRecipe` object.
 
         Parameters
         ----------
-        data: :class:`RecipeLookUpData`
-            _description_.
-        item: :class:`InventoryItem`
-            _description_.
+        data : :class:`RecipeLookUpData`
+            The JSON data.
+        item : :class:`Item`
+            The Final Fantasy :class:`Item` object associated to the :class:`Recipe` data.
+        **kwargs : :class:`Unpack[ObjectParams]`
+            Any additional functionality such as a :class:`Angler` object or :class:`UniversalisAPI` object.
+            - By default the :class:`Moogle` object is required for functionality sake.
 
         """
         super().__init__(data=data, item=item, **kwargs)
@@ -432,12 +567,12 @@ class JobRecipe(MoogleJobRecipe):
             else:
                 setattr(self, key, None)
 
-    def _get_recipe(self, recipe_id: str) -> Recipe:
+    def _get_recipe(self, recipe_id: str) -> InventoryRecipe:
         """Lookup a Final Fantasy 14 Recipe by ID.
 
         Parameters
         ----------
-        recipe_id: :class:`str`
+        recipe_id : :class:`str`
             The recipe ID.
 
         Returns
@@ -465,10 +600,10 @@ class JobRecipe(MoogleJobRecipe):
             raise MoogleLookupError(recipe_id, "recipe_id", "_get_recipe", self)
 
         if type(self._item) is InventoryItem:
-            return Recipe(recipe_id=recipe_id, data=data, item=self._item, moogle=self._moogle)
-        return Recipe(recipe_id=recipe_id, data=data, item=InventoryItem.from_obj(self._item), moogle=self._moogle)
+            return InventoryRecipe(recipe_id=recipe_id, data=data, item=self._item, moogle=self._moogle)
+        return InventoryRecipe(recipe_id=recipe_id, data=data, item=InventoryItem.from_obj(self._item), moogle=self._moogle)
 
-    def __iter__(self) -> Iterator[Recipe]:
+    def __iter__(self) -> Iterator[InventoryRecipe]:
         _iter = 0
         while _iter < len(self.__slots__):
             try:
@@ -485,14 +620,14 @@ class JobRecipe(MoogleJobRecipe):
             yield data
 
     @staticmethod
-    def from_obj(obj: MoogleJobRecipe) -> JobRecipe:
+    def from_obj(obj: MoogleJobRecipe) -> InventoryJobRecipe:
         """Convert your Moogle JobRecipe item into a Allagan Tools :class:`JobRecipe`.
 
         Similar to :class:`JobRecipe`; but simply a transformer to handle the :class:`Recipe` objects.
 
         Parameters
         ----------
-        obj: :class:`MoogleJobRecipe`
+        obj : :class:`MoogleJobRecipe`
             Convert an existing Moogle JobRecipe object into an Allagan Tools Recipe.
 
         Returns
@@ -501,11 +636,11 @@ class JobRecipe(MoogleJobRecipe):
             A Allagan Tools based JobRecipe object to house the Allagan Tools Recipe objects.
 
         """
-        new: JobRecipe = JobRecipe(obj._raw, item=InventoryItem.from_obj(obj._item), moogle=obj._moogle)  # pyright: ignore[reportArgumentType] # Type control comes from the function obj Type.
+        new: InventoryJobRecipe = InventoryJobRecipe(obj._raw, item=InventoryItem.from_obj(obj._item), moogle=obj._moogle)  # pyright: ignore[reportArgumentType] # Type control comes from the function obj Type.
         return new
 
 
-class Recipe(MoogleRecipe):
+class InventoryRecipe(MoogleRecipe):
     """An extension of :class:`MoogleRecipe` for Allagan Tools interactions and functionality.
 
     .. note::
@@ -533,17 +668,31 @@ class Recipe(MoogleRecipe):
     ingredient7: Optional[MoogleItem | InventoryItem | int]
     amount_ingredient7: Optional[int]
 
+    @property
+    def total_ingredient_quantity(self) -> int:
+        """The cummilative total of every ingredient and it's quantity."""
+        val = 0
+        for item in self:
+            if item.recipe is not None:
+                val += item.recipe.total_ingredient_quantity
+                continue
+            val += item.quantity
+        return val
+
     def __init__(self, recipe_id: str, data: RecipeData, item: InventoryItem, **kwargs: Unpack[ObjectParams]) -> None:
-        """__init__ _summary_.
+        """Build your InventoryRecipe object.
 
         Parameters
         ----------
-        recipe_id: :class:`str`
-            _description_.
-        data: :class:`RecipeData`
-            _description_.
-        item: :class:`InventoryItem`
-            _description_.
+        recipe_id : :class:`int`
+            The Final Fantasy 14 recipe id.
+        data : :class:`RecipeData`
+            The JSON data.
+        item : :class:`Item`
+            The Final Fantasy :class:`Item` object associated to this :class:`Recipe`.
+        **kwargs : :class:`Unpack[ObjectParams]`
+            Any additional functionality such as a :class:`Angler` object or :class:`UniversalisAPI` object.
+            - By default the :class:`Moogle` object is required for functionality sake.
 
         """
         super().__init__(recipe_id=recipe_id, data=data, item=item, **kwargs)
@@ -582,27 +731,112 @@ class Recipe(MoogleRecipe):
             yield ingredient
 
     @staticmethod
-    def from_obj(obj: MoogleRecipe) -> Recipe:
-        """Convert your Moogle Recipe item into a Allagan Tools :class:`Recipe`.
+    def from_obj(obj: MoogleRecipe) -> InventoryRecipe:
+        """Convert your Moogle Recipe item into a Allagan Tools :class:`InventoryRecipe`.
 
-        Similar to :class:`MoogleRecipe`; but simply a transformer to handle the :class:`Recipe` objects.
+        Similar to :class:`MoogleRecipe`; but simply a transformer to handle the :class:`InventoryRecipe` objects.
 
         Parameters
         ----------
-        obj: :class:`MoogleRecipe`
+        obj : :class:`MoogleRecipe`
             Convert an existing Moogle Recipe object into an Allagan Tools Recipe.
 
         Returns
         -------
-        :class:`Recipe`
+        :class:`InventoryRecipe`
             A Allagan Tools based Recipe object to house the Allagan Tools Item objects.
 
         """
-        new: Recipe = Recipe(recipe_id=str(obj.id), data=obj._raw, item=InventoryItem.from_obj(obj.item_result), moogle=obj._moogle)  # pyright: ignore[reportArgumentType] # We know the type of the data due to the obj being passed in.
+        if "can_quick_synth" not in obj._raw:
+            err = "The data structure provided is not of the right type. Missing key `can_quick_synth`."
+            raise TypeError(err)
+
+        new: InventoryRecipe = InventoryRecipe(
+            recipe_id=str(obj.id),
+            data=obj._raw,
+            item=InventoryItem.from_obj(obj.item_result),
+            moogle=obj._moogle,
+        )
         return new
 
+    # TODO: Finish Inventory support and try func.
+    async def get_crafting_cost(
+        self,
+        inventory: Optional[list[InventoryItem]] = None,
+        *,
+        count: int = 1,
+        **kwargs: Unpack[CurMarketBoardParams],
+    ) -> Optional[dict[int, ShoppingItem]]:
+        """Fetches purchasing information related to the Recipe and it's ingredients.
 
-    def inventory_crafting(self, count: int = 1, **data: Unpack[RecipeCrafting]) -> RecipeCrafting:
+        Retrieve Item, Marketboard, Vendor and Tradeshop information and returns the data in a useful structure.
+
+        Parameters
+        ----------
+        count : :class:`int`, optional.
+            Number of "ingredients" times number of Items to craft, default is 1.
+        inventory : :class:`list[InventoryItem]`
+            An array of `InventoryItem` objects as materials to use in checking craftability of this Recipe.
+        **kwargs : :class:`Unpack[CurMarketBoardParams]`
+            Any additional params to pass to `<UniversalisAPI.get_bulk_current_data()>`.
+
+        Returns
+        -------
+        :class:`Optional[dict[int, ShoppingItem]]`
+            Information about every Item needed to craft this Recipe.
+
+        """
+        # First iteration; set's the data structure up.
+        # if results is None:
+        results: dict[int, ShoppingItem] = {}
+        if inventory is None:
+            inventory = []
+
+        # We are getting all the items and ingredients to craft the item.
+        for ingredient in self:
+            ingr_count: int = ingredient.quantity * count
+            if ingredient.garlandtools_data is None:
+                await ingredient.get_garlandtools_data()
+                ingredient.get_vendors()
+                ingredient.get_tradeshops()
+
+            if ingredient.mb_current is None:
+                await ingredient.get_current_marketboard(**kwargs)
+            # If the item is in our Inventory, we see if we have enough to craft the recipe then
+            # update our inventory and our recipe values.
+            if ingredient in inventory:
+                inv_item: InventoryItem = inventory[inventory.index(ingredient)]
+                if inv_item.quantity >= ingr_count:
+                    # Subtract recipe cost from our inventory.
+                    inv_item.quantity -= ingr_count
+                    ingr_count = 0
+                else:
+                    ingr_count -= inv_item.quantity
+
+            if results.get(ingredient.id) is None:
+                results[ingredient.id] = {"item": ingredient, "count": ingr_count}
+            else:
+                results[ingredient.id]["count"] += ingr_count
+            # This is for the item if it has it's own recipe
+            if ingredient.recipe is not None:
+                res: dict[int, ShoppingItem] | None = await ingredient.recipe.get_crafting_cost(
+                    count=ingr_count,
+                    inventory=inventory,
+                    **kwargs,
+                )
+                if res is not None:
+                    results[ingredient.id]["ingredients"] = res
+
+        return results
+
+    def inventory_crafting(
+        self,
+        inventory: list[InventoryItem],
+        *,
+        count: int = 1,
+        missing: Optional[list[InventoryItem]] = None,
+        used: Optional[list[InventoryItem]] = None,
+    ) -> RecipeCrafting:
         """Calculates the missing and used "Items" based upon the supplied Inventory array.
 
         Which can be used to calculate crafting cost, missing number of items vs completion or other stats.
@@ -612,8 +846,14 @@ class Recipe(MoogleRecipe):
 
         Parameters
         ----------
-        count: :class:`int`, optional
+        count : :class:`int`, optional
             The number of said item you wish to craft, by default 1.
+        inventory : :class:`list[InventoryItem]`
+            An array of `InventoryItem` objects as materials to use in checking craftability of this Recipe.
+        missing : :class:`list[InventoryItem]`, optional
+            An array of `InventoryItem` objects as the materials missing from your supplied inventory and are required for this Recipe.
+        used:  :class:`list[InventoryItem]`, optional
+            An array of `InventoryItem` objects as materials that were used to craft this Recipe.
 
         Returns
         -------
@@ -623,11 +863,16 @@ class Recipe(MoogleRecipe):
 
         """
         i_item: InventoryItem
-        inventory: list[InventoryItem] = data.get("inventory", [])
-        used: list[InventoryItem] = data.get("used", [])
-        missing: list[InventoryItem] = data.get("missing", [])
 
+        # inventory: list[InventoryItem] = data.get("inventory", [])
+        # used: list[InventoryItem] = data.get("used", [])
+        # missing: list[InventoryItem] = data.get("missing", [])
         LOGGER.debug("<%s.%s> | Running deductions. | len(inventory): %s | len(self): %s", self, "crafting_cost", len(inventory), len(self))
+
+        if missing is None:
+            missing = []
+        if used is None:
+            used = []
         res: RecipeCrafting = {"inventory": inventory, "missing": missing, "used": used}
         for recipe_item in self:
             if recipe_item in inventory:
@@ -678,6 +923,5 @@ class Recipe(MoogleRecipe):
                         missing.append(copy.copy(recipe_item))
                     else:
                         missing[missing.index(recipe_item)].quantity += recipe_item.quantity
-
 
         return res

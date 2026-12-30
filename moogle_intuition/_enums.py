@@ -211,6 +211,7 @@ class EquipSlotCategory(Enum):
     finger = 12
     mainhand_only = 13
     both_hands = 14
+    offhand_tool = 15  # Unsure of naming, mostly DOH secondary tools
     soulcrystal = 17
     legs_no_feet = 18
     body_nohead_nogloves_nolegs_nofeet = 19
@@ -503,10 +504,10 @@ class Expansion(Enum):
     endwalker = 6
     dawntrail = 7
 
-
     @property
     def name(self) -> str:
         return super().name.replace("_", " ")
+
     # @staticmethod
     # def resolve_patch(value: float) -> Expansion:
     #     """Resolve a float patch value into an :class:`Expansion` object.

@@ -45,13 +45,29 @@ from typing import (
 import aiohttp
 from aiohttp_client_cache.session import CachedSession
 from async_garlandtools import GarlandToolsAsync, IconType, Object as GTObject
-from async_garlandtools._types import Item as GTItem, ItemResponse, PartialTypeIDObj
+from async_garlandtools._types import Item as GTItem, ItemResponse, Node, PartialTypeIDObj
 from async_garlandtools.errors import GarlandToolsKeyError, GarlandToolsRequestError
-from async_universalis import CurrentData, CurrentDataEntries, DataCenter, HistoryData, MultiPart, UniversalisAPI, World
+from async_universalis import CurrentData, CurrentDataEntries, HistoryData, MultiPart, UniversalisAPI
+from async_universalis._enums import DataCenter, World
 from async_universalis.errors import UniversalisError
 from thefuzz import fuzz  # type: ignore[reportMissingStubFile]
 
-from moogle_intuition._types import CurrencySpender, ShoppingItem, Vendor
+from moogle_intuition._types import (
+    CurrencySpender,
+    FishingSpotData,
+    FishParameterData,
+    GatheringData,
+    GatheringItemLevelData,
+    GatheringNodeData,
+    PlaceNameData,
+    RecipeData,
+    RecipeLevelData,
+    RecipeLookUpData,
+    ShoppingItem,
+    SpearFishingItemData,
+    SpearFishingNotebookData,
+    Vendor,
+)
 from moogle_intuition.errors import MoogleLookupError
 from moogle_intuition.ff14angler._types import FishingDataPartial
 
@@ -357,9 +373,9 @@ class Object:
 
         Parameters
         ----------
-        data: :class:`DataTypeAliases`
+        data : :class:`DataTypeAliases`
             Generic typed as the data structure being passed in is typically a dict.
-        moogle: :class:`Moogle`
+        moogle : :class:`Moogle`
             The :class:`Moogle` object that created this class.
 
         """
@@ -369,6 +385,7 @@ class Object:
         LOGGER.debug("<%s.__init__()> | ID: %s | data: %s", __class__.__name__, id(self), data)
 
     def __str__(self) -> str:
+        """Return a string representation of the :class:`Object`."""
         return self.__repr__()
 
     def to_json(self) -> dict[str, DataTypeAliases]:
@@ -423,6 +440,8 @@ class Generic:
     "Structure -> `item_id[str]` : `item_data`"
     _items_ref: dict[str | int, str | int]
     "Useful for Item Name -> Item ID lookups.  `item_name[str]` : `item_id[int]`"
+    _items_to_recipes: dict[int, list[int]]
+    "A reference dictionary of Item IDs to Recipe IDs."
 
     # Recipe Handling.
     _recipes: dict[str, DataTypeAliases]
@@ -478,7 +497,7 @@ class Generic:
 
         Parameters
         ----------
-        items: :class:`Optional[list[Item]]`
+        items : :class:`Optional[list[Item]]`
             A list of :class:`Item`'s needed to be turned into a Teamcraft List.
             - If `None` will check object type and process accordingly.
 
@@ -533,7 +552,7 @@ class Builder(Generic):
 
         Parameters
         ----------
-        session: :class:`Optional[aiohttp.ClientSession | CachedSession]`, optional
+        session : :class:`Optional[aiohttp.ClientSession | CachedSession]`, optional
             A pre-existing `<aiohttp.ClientSession>` object if applicable, by default None.
 
         """
@@ -552,7 +571,7 @@ class Builder(Generic):
 
         Parameters
         ----------
-        value: :class:`str`
+        value : :class:`str`
             The string value to be converted.
 
         Returns
@@ -594,11 +613,11 @@ class Builder(Generic):
 
         Parameters
         ----------
-        path: :class:`Path`
+        path : :class:`Path`
             The Path to the CSV file.
-        convert_pound: :class:`bool`, optional
+        convert_pound : :class:`bool`, optional
             If the initial key value in the CSV should be changed to `id`.
-        format_keys: :class:`bool`, optional
+        format_keys : :class:`bool`, optional
             If the keys should be formatted via `<Builder.from_camel_case()>`, by default True.
 
         Returns
@@ -676,11 +695,11 @@ class Builder(Generic):
 
         Parameters
         ----------
-        path: :class:`Path`
+        path : :class:`Path`
             The Path to the CSV file.
-        convert_pound: :class:`bool`, optional
+        convert_pound : :class:`bool`, optional
             If the initial key value in the CSV should be changed to `id`.
-        format_keys: :class:`bool`, optional
+        format_keys : :class:`bool`, optional
             If the keys should be formatted via `<Builder.from_camel_case()>`, by default True.
 
         Returns
@@ -768,17 +787,17 @@ class Builder(Generic):
 
         Parameters
         ----------
-        csv_name: :class:`str`
+        csv_name : :class:`str`
             The name of the csv file to parse located in `DATA_PATH`.
-        typed_dict: :class:`bool`, optional
+        typed_dict : :class:`bool`, optional
             If we want to generate a Typed Dict and write the data out to a file, by default False.
             - File location will be `DATA_PATH`.
-        typed_file_name: :class:`Optional[str]`, optional
+        typed_file_name : :class:`Optional[str]`, optional
             The file name to write out the Typed Dict data to, by default None.
                 - If `None`, Defaults to `csv_name_typed.py`.
-        use_v2: :class:`bool`, optional
+        use_v2 : :class:`bool`, optional
             To use `csv_parse_v2` or not, this is to support the SCHEMA changes to XIVAPI csv files.
-        **csv_args: :class:`Unpack[CSVParseParams]`
+        **csv_args : :class:`Unpack[CSVParseParams]`
             Any additional args to supply to `<Builder.csv_parse()>`.
 
         """
@@ -830,7 +849,7 @@ class Builder(Generic):
 
         Parameters
         ----------
-        use_v2: :class:`bool`, optional
+        use_v2 : :class:`bool`, optional
             To use `csv_parse_v2` or not, this is to support the SCHEMA changes to XIVAPI csv files.
 
         """
@@ -886,12 +905,12 @@ class Builder(Generic):
 
         Parameters
         ----------
-        key_name: :class:`str`
+        key_name : :class:`str`
             The string to format.
-        ignored_keys: :class:`Optional[list[str]]`, optional
+        ignored_keys : :class:`Optional[list[str]]`, optional
             An array of strings that if the `key_name` is in the array it will be ignored and instantly returned unformatted.
             - You may provide your own, or use the constant `IGNORED_KEYS`
-        pre_formatted_keys: :class:`Optional[dict[str, str]]`, optional
+        pre_formatted_keys : :class:`Optional[dict[str, str]]`, optional
             An dictionary with keys consisting of values to compare against and the value of the keys to be the replacement
             string if special formatting is required for the `key_name`.
             - You may provide your own, or use the constant `PRE_FORMATTED_KEYS`
@@ -932,11 +951,11 @@ class Builder(Generic):
 
         Parameters
         ----------
-        class_name: :class:`str`
+        class_name : :class:`str`
             The name of the Enum placed into `{class_name}(Enum):`.
-        keys: :class:`list[int]`
+        keys : :class:`list[int]`
             The int value for the Enum values to equal `(values = keys)`.
-        values: :class:`list[str | int]`
+        values : :class:`list[str | int]`
             The attributes to be used for the Enum.
 
         Returns
@@ -950,6 +969,37 @@ class Builder(Generic):
         for key, key_value in zip(keys, values, strict=False):
             temp.append(f"    {key_value} = {key}")
         return "\n".join(temp)
+
+    async def get_items_by_ui_category(self, category: ItemUICategory, *, sanitize: bool = True) -> list[str]:
+        """Fetches all FFXIV items that match the provided `category` parameter value.
+
+        Parameters
+        ----------
+        category : :class:`ItemUICategory`
+            The :class:`ItemUICategory` value we are comparing to.
+        sanitize : :class:`bool`, optional
+            To sanitize key names or not, by default True.
+
+        Returns
+        -------
+        :class:`list[str]`
+            _description_.
+
+        """
+        item_currencys: list[str] = []
+        items: dict[str, DataTypeAliases] = self._load_json(path=DATA_PATH.joinpath("item.json"))
+        for key, value in items.items():
+            res: int | Any | None = value.get("item_ui_category")
+            if res is not None and res == category.value:
+                name: str | Any | None = value.get("name")
+                if name is None:
+                    continue
+                if sanitize:
+                    name = self.sanitize_key_name(name)
+
+                item_currencys.append(f"{name.lower()} = {key}")
+
+        return sorted(item_currencys)
 
     def _rebuild_files(self) -> Optional[Literal[True]]:
         """Currently used for relocating all local JSON files inside `xiv_dataminig`.
@@ -987,7 +1037,7 @@ class Builder(Generic):
 
         Parameters
         ----------
-        url: :class:`str`
+        url : :class:`str`
             The url to access.
 
 
@@ -1042,13 +1092,13 @@ class Builder(Generic):
 
         Parameters
         ----------
-        data: :class:`str`
+        data : :class:`str`
             The data to remove HTML tags.
-        keys: :class:`dict[str, HTMLKeys]`, optional
+        keys : :class:`dict[str, HTMLKeys]`, optional
             The HTML tags to be replaced with their replacement value, by default SANITIZED_HTML.
-        count: :class:`int`, optional
+        count : :class:`int`, optional
             The count parameter for :class:`str`.replace(), by default -1.
-        keep_tag_contents: :class:`bool`, optional
+        keep_tag_contents : :class:`bool`, optional
             If you want to keep the content between HTML tags.
 
         Returns
@@ -1108,9 +1158,9 @@ class Builder(Generic):
 
         Parameters
         ----------
-        key_name: :class:`str`
+        key_name : :class:`str`
             The Key name to sanitize.
-        keys: :class:`dict[str, str]`, optional
+        keys : :class:`dict[str, str]`, optional
             The `key: value` dict to replace characters with.
             - Uses the global `SANITIZED_KEYS`, otherwise supply your own `key : value` combo.
             - `key_name.replace(key, value)`
@@ -1146,7 +1196,7 @@ class Builder(Generic):
 
         Parameters
         ----------
-        type_name: :class:`str`
+        type_name : :class:`str`
             The Type name from the CSV to replace.
 
         Returns
@@ -1183,9 +1233,9 @@ class Builder(Generic):
 
         Parameters
         ----------
-        value: :class:`str`
+        value : :class:`str`
             The value to sanitize.
-        _sanitize_values: :class:`list[str]`, optional
+        _sanitize_values : :class:`list[str]`, optional
             The list of strings to search for and replace with `""`, by default ["<Emphasis>", "</Emphasis>"].
 
         Returns
@@ -1219,17 +1269,17 @@ class Builder(Generic):
 
         Parameters
         ----------
-        value_get: :class:`str`
+        value_get : :class:`str`
             The string value to retrieve from the CSV dictionary as a key for the data structure in the Enum.
-        file_name: :class:`str`
+        file_name : :class:`str`
             The file name for the CSV file.
-        class_name: :class:`str`
+        class_name : :class:`str`
             The name of class to house the Enum, it will automatically append `Enum` to the end of the class name parameter.
-        url: :class:`Optional[str]`, optional
+        url : :class:`Optional[str]`, optional
             The URL to fetch the CSV data from, by default None.
-        data_url_key: :class:`Optional[str]`, optional
+        data_url_key : :class:`Optional[str]`, optional
             The dictionary key value to fetch from `DATA_URLS` global, by default None.
-        use_v2: :class:`bool`, optional
+        use_v2 : :class:`bool`, optional
             To use `csv_parse_v2` or not, this is to support the SCHEMA changes to XIVAPI csv files.
 
         Raises
@@ -1285,11 +1335,11 @@ class Builder(Generic):
 
         Parameters
         ----------
-        class_name: :class:`str`
+        class_name : :class:`str`
             The name of the :class:`TypedDict` written out as `{class_name}(TypedDict):`.
-        keys: :class:`list[str]`
+        keys : :class:`list[str]`
             The keys for the :class:`TypedDict`.
-        key_types: :class:`list[str]`
+        key_types : :class:`list[str]`
             The type values for the :class:`TypedDict`.
 
         Raises
@@ -1330,15 +1380,15 @@ class Builder(Generic):
 
         Parameters
         ----------
-        path: :class:`Path`, optional
+        path : :class:`Path`, optional
             The Path to write the data, default's to `Path(__file__).parent`.
-        file_name: :class:`str`
+        file_name : :class:`str`
             The name of the file, include the file extension.
-        data: :class:`bytes | dict | str`
+        data : :class:`bytes | dict | str`
             The data to write out to the path and file_name provided.
-        mode: :class:`str`, optional
+        mode : :class:`str`, optional
             The mode to open the provided file path with using `<Path.open()>`.
-        **kwargs: :class:`Any`
+        **kwargs : :class:`Any`
             Any additional kwargs to be supplied to `<json.dumps()>`, if applicable.
 
         """
@@ -1359,6 +1409,28 @@ class Builder(Generic):
         )
 
     def _load_json(self, path: pathlib.Path, **json_args: Any) -> dict[str, DataTypeAliases]:
+        """Load and parse a JSON file from the given path.
+
+        Parameters
+        ----------
+        path : :class:`pathlib.Path`
+            The path to the JSON file to load.
+        **json_args : :class:`Any`
+            Any additional kwargs to be supplied to :class:`json.loads()`.
+
+        Returns
+        -------
+        :class:`dict[str, DataTypeAliases]`
+            The parsed JSON file content as a dictionary.
+
+        Raises
+        ------
+        FileNotFoundError
+            If the path provided does not exist.
+        TypeError
+            If the path provided is a directory.
+
+        """
         if path.exists() is False:
             msg = "<%s.%s> | The Path provided does not exist. | Path: %s"
             raise FileNotFoundError(msg, __class__.__name__, "_load_json", path)
@@ -1376,6 +1448,23 @@ class Builder(Generic):
         *,
         flip_key_value: bool = False,
     ) -> dict[str | int, str | int]:
+        """Build a reference dictionary from a data dict by extracting a specific value field.
+
+        Parameters
+        ----------
+        data : :class:`dict[str, DataTypeAliases]`
+            The source data dictionary to iterate over.
+        value_get : :class:`str`
+            The key to retrieve from each entry in `data` to use as the mapped value (or key, if flipped).
+        flip_key_value : :class:`bool`, optional
+            If `True`, the extracted value becomes the key and the original key becomes the value, by default False.
+
+        Returns
+        -------
+        :class:`dict[str | int, str | int]`
+            A reference dictionary built from the provided data.
+
+        """
         item_dict: dict[str | int, str | int] = {}
         for key, value in data.items():
             temp: Optional[str | int] = value.get(value_get, None)
@@ -1420,15 +1509,15 @@ class Builder(Generic):
 
         Parameters
         ----------
-        data: :class:`dict[str, DataTypeAliases]`
+        data : :class:`dict[str, DataTypeAliases]`
             Your array of data to parse, no `key` validation is done regarding the entries inside the `value_get` parameter.
-        key: :class:`str`
+        key : :class:`str`
             The `key` for the return results `dict[key]` and the value to compare `value_get` results to.
             - This value will be converted to an :class:`int` when comparing to the results of `data.get(value_get[0])`.
-        value_get: :class:`list[str] | str`
+        value_get : :class:`list[str] | str`
             A :class:`str` or an array of :class:`str` to call `data.get(value_get)` with, if the `key` doesn't exist in the `data` set it
             will make an empty :class:`list` with the `key` parameter as the key.
-        ref_dict: :class:`Optional[dict[str, list[int]]]`, optional
+        ref_dict : :class:`Optional[dict[str, list[int]]]`, optional
             Supply a pre-existing :class:`dict` to expand.
 
         Returns
@@ -1512,13 +1601,13 @@ class Moogle(Generic):
 
         Parameters
         ----------
-        session: :class:`Optional[aiohttp.ClientSession]`, optional
+        session : :class:`Optional[aiohttp.ClientSession]`, optional
             A pre-existing `<aiohttp.ClientSession>` object if applicable, by default None.
-        universalis: :class:`Optional[UniversalisAPI]`, optional
+        universalis : :class:`Optional[UniversalisAPI]`, optional
             A pre-existing `<universalis.UniversalisAPI>` object if applicable, by default None.
-        angler: :class:`Optional[Angler]`, optional
+        angler : :class:`Optional[Angler]`, optional
             A pre-existing `<ff14angler.Angler>` object if applicable, by default None.
-        garlandtools: :class:`Optional[GarlandToolsAsync]`, optional
+        garlandtools : :class:`Optional[GarlandToolsAsync]`, optional
             A pre-existing `<async_garlandtools.GarlandToolsAsync>` object if applicable, by default None.
 
         """
@@ -1571,11 +1660,11 @@ class Moogle(Generic):
 
         Parameters
         ----------
-        relocate_data: :class:`bool`
+        relocate_data : :class:`bool`
             Relocates current local JSON files, fetches new files and builds new local JSON files, default is False.
-        ignore_validation: :class:`bool`
+        ignore_validation : :class:`bool`
             Allows bypassing local JSON/CSV file validation, default is False.
-        use_v2: :class:`bool`, optional
+        use_v2 : :class:`bool`, optional
             To use `csv_parse_v2` or not, this is to support the SCHEMA changes to XIVAPI csv files.
 
         Returns
@@ -1603,7 +1692,7 @@ class Moogle(Generic):
             singular="fccredit",
             description="Credits for the enrichment of an Eorzean free company.",
             level_item=1,
-            is_untradeable=True,
+            is_untradable=True,
             stack_size=999999,
             item_ui_category=63,  # other
         )
@@ -1616,6 +1705,7 @@ class Moogle(Generic):
         self._recipes = self._builder._load_json(path=DATA_PATH.joinpath("recipe.json"))
         self._recipes_ref = self._builder._reference_dict(data=self._recipes, value_get="item_result")
         self._recipe_lookups = self._builder._load_json(path=DATA_PATH.joinpath("recipe_lookup.json"))
+        self._items_to_recipes = self._build_items_to_recipes()
         # self._recipe_levels = self._load_json(path=DATA_PATH.joinpath("recipe_level.json"))
 
         # Fishing related dict/JSON
@@ -1735,11 +1825,11 @@ class Moogle(Generic):
 
         Parameters
         ----------
-        item: :class:`str`
+        item : :class:`str`
             Search for a Final Fantasy 14 Item, by name or item id.
-        match: :class:`int`, optional
+        match : :class:`int`, optional
             The percentage required for the Fuzzy match comparison, by default 80.
-        limit_results: :class:`int`, optional
+        limit_results : :class:`int`, optional
             You can limit the number of results if needed; otherwise it will return the only 10 entries by default.
 
         Returns
@@ -1821,9 +1911,9 @@ class Moogle(Generic):
 
         Parameters
         ----------
-        query: :class:`str`
+        query : :class:`str`
             The item ID or name to search for.
-        match: :class:`int`, optional
+        match : :class:`int`, optional
             The `fuzz.partial_ratio` value threshold to be above to consider a result, by default 80.
 
         Returns
@@ -1878,6 +1968,24 @@ class Moogle(Generic):
         return matches
 
     def _get_gathering_level(self, level_id: int) -> GatheringLevel:
+        """Look up a :class:`GatheringLevel` object by its level ID.
+
+        Parameters
+        ----------
+        level_id : :class:`int`
+            The gathering item level ID to look up.
+
+        Returns
+        -------
+        :class:`GatheringLevel`
+            The :class:`GatheringLevel` object corresponding to the provided ID.
+
+        Raises
+        ------
+        :class:`MoogleLookupError`
+            If the level ID cannot be found or the data is missing required keys.
+
+        """
         LOGGER.debug(
             "<%s.%s> | Searching... gathering_level_id: %s | entries: %s",
             __class__.__name__,
@@ -1892,6 +2000,24 @@ class Moogle(Generic):
         return GatheringLevel(data=data, moogle=self)
 
     def _get_place_name(self, place_id: int) -> PlaceName:
+        """Look up a :class:`PlaceName` object by its place ID.
+
+        Parameters
+        ----------
+        place_id : :class:`int`
+            The place ID to look up.
+
+        Returns
+        -------
+        :class:`PlaceName`
+            The :class:`PlaceName` object corresponding to the provided ID.
+
+        Raises
+        ------
+        :class:`MoogleLookupError`
+            If the place ID cannot be found or the data is missing required keys.
+
+        """
         LOGGER.debug(
             "<%s.%s> | Searching... place_id: %s | entries: %s",
             __class__.__name__,
@@ -1912,9 +2038,9 @@ class Moogle(Generic):
 
         Parameters
         ----------
-        items: :class:`list[Item]`
+        items : :class:`list[Item]`
             The list of :class:`Item`'s to update.
-        data: :class:`MultiPart`
+        data : :class:`MultiPart`
             The Universalis data to update the :class:`Item`'s with.
 
         Returns
@@ -1930,8 +2056,82 @@ class Moogle(Generic):
                     item.external.mb_current = entry
                 elif isinstance(entry, HistoryData) and entry.item_id == item.id:
                     item.external.mb_history = entry
+            results.append(item)
 
         return results
+
+    @overload
+    def _build_items_to_recipes(self) -> dict[int, list[int]]: ...
+
+    @overload
+    def _build_items_to_recipes(self, to_object: Literal[True]) -> dict[int, list[Recipe]]: ...
+
+    def _build_items_to_recipes(self, to_object: bool = False) -> dict[int, list[int]] | dict[int, list[Recipe]]:
+        """Creates a reference dictionary of Item IDs to Recipe IDs.
+
+        Results:
+        ```
+            10335 : [30971, 30987, 31023, 31052, 31094, 31157, 31192, 31217]
+        ```
+
+        Returns
+        -------
+        :class:`dict[int, list[int]]`
+            _description_.
+
+        """
+        data: dict[int, list[Any]] = {}
+        ing_attrs: list[str] = [f"ingredient{idx}" for idx in range(8)]
+        recipes: dict[str, DataTypeAliases] = self._builder._load_json(path=DATA_PATH.joinpath("recipe.json"))
+        try:
+            for recipe_id, recipe in recipes.items():
+                for attr in ing_attrs:
+                    LOGGER.debug(
+                        "<%s.%s> | Attempting to access %s of Recipe %s",
+                        __class__.__name__,
+                        "_build_items_recipe",
+                        attr,
+                        recipe_id,
+                    )
+                    item_id: int | None = recipe.get(attr)
+
+                    # No item or the value is 0
+                    if item_id is None or item_id == 0:
+                        continue
+
+                    if to_object:
+                        item_result: int | None = recipe.get("item_result")
+                        if "item_result" not in recipe or item_result is None:
+                            LOGGER.error(
+                                "<%s.%s> | Failed to get Item Result data from Recipe. | Recipe: %s",
+                                __class__.__name__,
+                                "_build_items_to_recipe",
+                                recipe_id,
+                            )
+                            continue
+                        item: Item = self.get_item(str(item_result), limit_results=1)
+                        recipe_obj = Recipe(recipe_id, recipe, item, moogle=self)
+                        # No key yet, so add the entry
+                        if data.get(item_id) is None:
+                            data[item_id] = [recipe_obj]
+                            continue
+
+                        # We have a key; so let's try to add the recipe ID
+                        if recipe_obj not in data[item_id]:
+                            data[item_id].append(recipe_obj)
+                    else:
+                        # No key yet, so add the entry
+                        if data.get(item_id) is None:
+                            data[item_id] = [int(recipe_id)]
+                            continue
+                        # We have a key; so let's try to add the recipe ID
+                        if int(recipe_id) not in data[item_id]:
+                            data[item_id].append(int(recipe_id))
+
+        except AttributeError as e:
+            LOGGER.exception("<%s.%s> | You must call `Moogle.build()` first. ", __class__.__name__, "_build_items_to_recipe", exc_info=e)
+            return data
+        return data
 
     @overload
     async def get_current_marketboard_bulk(self, items: str, **kwargs: Unpack[CurMarketBoardParams]) -> CurrentData | None: ...
@@ -1955,9 +2155,9 @@ class Moogle(Generic):
 
         Parameters
         ----------
-        items: :class:`str | list[Item | str]`
+        items : :class:`str | list[Item | str]`
             An array of either :class:`Item` objects, Item ids or Item names as strings.
-        **kwargs: :class:`Unpack[CurMarketBoardParams]`
+        **kwargs : :class:`Unpack[CurMarketBoardParams]`
             Any additional params to pass to `<UniversalisAPI.get_bulk_current_data()>`.
 
         Returns
@@ -2044,9 +2244,9 @@ class Moogle(Generic):
 
         Parameters
         ----------
-        items: :class:`str | list[Item | str]`
+        items : :class:`str | list[Item | str]`
             An array of either :class:`Item` objects, Item ids or Item names as strings.
-        **kwargs: :class:`Unpack[MarketBoardParams]`
+        **kwargs : :class:`Unpack[MarketBoardParams]`
             Any additional params to pass to `<UniversalisAPI.get_bulk_current_data()>`.
 
         Returns
@@ -2131,11 +2331,11 @@ class Moogle(Generic):
 
         Parameters
         ----------
-        item: :class:`int | str`
+        item : :class:`int | str`
             A Final Fantasy 14 item id of int or str type.
-        filter_results: :class:`bool`, optional
+        filter_results : :class:`bool`, optional
             If we should omit too high of price per unit entries from Current listings.
-        **kwargs: :class:`Unpack[CurMarketBoardParams]`
+        **kwargs : :class:`Unpack[CurMarketBoardParams]`
             Any additional params to pass to :class:`UniversalisAPI.get_bulk_current_data()`.
 
         Returns
@@ -2243,11 +2443,11 @@ class Moogle(Generic):
 
         Parameters
         ----------
-        currency: :class:`Currency`, optional
+        currency : :class:`Currency`, optional
             The currency to look up for potential spending, by default :class:`Currency.allagan_tomestone_of_poetics`.
-        patch: :class:`Patch`, optional
+        patch : :class:`Patch`, optional
             The patch at which to filter results "up to", so :class:`Patch.dawntrail`
-        **kwargs: :class:`Unpack[CurMarketBoardParams]`
+        **kwargs : :class:`Unpack[CurMarketBoardParams]`
             Any additional params to pass to :class:`UniversalisAPI.get_bulk_current_data()`.
 
 
@@ -2296,57 +2496,57 @@ class Item(Object):
 
     Attributes
     ----------
-    id: :class:`int`
+    id : :class:`int`
         The item ID.
-    description: :class:`Optional[str]`
+    description : :class:`Optional[str]`
         The description about the item, if applicable..
-    name: :class:`str`
+    name : :class:`str`
         The name of the Final Fantasy 14 item.
-    level_item: :class:`ItemLevelData`
+    level_item : :class:`ItemLevelData`
         The attributes and other characteristics related to the item such as HP, MP and damage.
-    equip_slot_category: :class:`EquipSlotCategory`
+    equip_slot_category : :class:`EquipSlotCategory`
         The equipment slot the item belongs to, if applicable.
-    stack_size: :class:`int`
+    stack_size : :class:`int`
         The max stack size of the item.
-    is_unique: :class:`bool`
+    is_unique : :class:`bool`
         If the item is unique or not.
-    is_untradable: :class:`bool`
+    is_untradable : :class:`bool`
         If the item is un-tradeable or not.
-    is_indisposable: :class:`bool`
+    is_indisposable : :class:`bool`
         If the item is in-disposable or not.
-    item_ui_category: :class:`ItemUICategory`
+    item_ui_category : :class:`ItemUICategory`
         The UI slot this item belongs to.
-    can_be_hq: :class:`int`
+    can_be_hq : :class:`int`
         If the item can be high-quality or not.
-    dye_count: :obj:`int`
+    dye_count : :obj:`int`
         The number of dye slots.
-    is_collectable: :class:`bool`
+    is_collectable : :class:`bool`
         If the item is collectable or not.
-    always_collectable: :class:`bool`
+    always_collectable : :class:`bool`
         If the item is always collectable or not.
-    materia_slot_count: :class:`int`
+    materia_slot_count : :class:`int`
         The number of materia slots.
-    is_advanced_melding_permitted: :class:`bool`
+    is_advanced_melding_permitted : :class:`bool`
         If the item supports advanced melding or not.
-    is_glamourous: :class:`bool`
+    is_glamourous : :class:`bool`
         If the item can be used in glamour or not.
-    recipe: :class:`Optional[JobRecipe]`
+    recipe : :class:`Optional[JobRecipe]`
         Any recipe information related to the item, if applicable.
-    fishing: :class:`Optional[Fishing]`
+    fishing : :class:`Optional[Fishing]`
         Any fishing information related to the item, if applicable.
-    spear_fishing: :class:`Optional[SpearFishing]`
+    spear_fishing : :class:`Optional[SpearFishing]`
         Any spearfishing information related to the item, if applicable.
-    gathering: :class:`Optional[GatheringItem]`
+    gathering : :class:`Optional[GatheringItem]`
         Any gathering information related to the item, if applicable.
-    garland_tools_url: :class:`str`
+    garland_tools_url : :class:`str`
         A url link to the item on Garland Tools.
-    ffxivconsolegames_wiki_url: :class:`str`
+    ffxivconsolegames_wiki_url : :class:`str`
         A url link to the `FFXIV Console Games Wiki` of the item.
-    mb_current: :class:`Optional[CurrentData]`
+    mb_current : :class:`Optional[CurrentData]`
         Cached current :class:`UniversalisAPI` marketboard data, if applicable.
-    mb_history: :class:`Optional[HistoryData]`
+    mb_history : :class:`Optional[HistoryData]`
         Cached history :class:`UniversalisAPI` marketboard data, if applicable.
-    garlandtools_data: :class:`Optional[ItemResponse]`
+    garlandtools_data : :class:`Optional[ItemResponse]`
         Cached :class:`GarlandToolsAsync` API data, if applicable.
 
     """
@@ -2364,6 +2564,7 @@ class Item(Object):
     "Local parsed GarlandToolsData tradeshops information if applicable."
 
     id: int
+    "The Item ID"
     icon: int
     "Icon ID, can be used in place for :class:`GarlandToolsAsync.icon()`"
     description: Optional[str]
@@ -2409,9 +2610,9 @@ class Item(Object):
 
         Parameters
         ----------
-        data: :class:`ItemData`
+        data : :class:`ItemData`
             The JSON data.
-        **kwargs: :class:`Unpack[ObjectParams]`
+        **kwargs : :class:`Unpack[ObjectParams]`
             Any additional functionality such as a :class:`Angler` object or :class:`UniversalisAPI` object.
             - By default the :class:`Moogle` object is required for functionality.
 
@@ -2420,6 +2621,7 @@ class Item(Object):
         # This list to control the amount of information we return via `__str__()` and `__repr__()` dunder methods.
         self._repr_keys = ["id", "name"]
         self.description = None
+        self.name = ""
 
         self._external.icon_data = None
 
@@ -2432,10 +2634,11 @@ class Item(Object):
                     self.equip_slot_category = EquipSlotCategory(value=value)
                 except ValueError:
                     LOGGER.warning(
-                        "<%s> | Failed to find value in %s. | value: %s ",
+                        "<%s> | Failed to find value in %s. | value: %s | Item ID: %s",
                         __class__.__name__,
                         "EquipSlotCategory",
                         value,
+                        data["id"],
                     )
                     self.equip_slot_category = EquipSlotCategory.unk
 
@@ -2444,10 +2647,11 @@ class Item(Object):
                     self.item_ui_category = ItemUICategory(value=value)
                 except ValueError:
                     LOGGER.warning(
-                        "<%s> | Failed to find value in %s. | value: %s ",
+                        "<%s> | Failed to find value in %s. | value: %s | Item ID: %s",
                         __class__.__name__,
                         "ItemUICategory",
                         value,
+                        data["id"],
                     )
                     self.item_ui_category = ItemUICategory.unkown
 
@@ -2512,6 +2716,11 @@ class Item(Object):
         if self._jobrecipes is not None:
             return self._jobrecipes[0]
         return self._jobrecipes
+
+    @property
+    def material_for(self) -> Optional[list[int]]:
+        """Returns a list of Recipe IDs this :class:`Item` is an ingredient for."""
+        return self._moogle._items_to_recipes.get(self.id)
 
     @property
     def fishing(self) -> Optional[Fishing]:
@@ -2591,11 +2800,11 @@ class Item(Object):
             A list of parsed GarlandTools data regarding Vendors.
 
         """
-        if self.external.garlandtools_data is None:
-            return None
-
         try:
-            return self._vendors
+            if self.external.garlandtools_data is None:
+                return None
+
+            return self._vendors  # noqa: TRY300
         except AttributeError:
             return None
 
@@ -2613,11 +2822,11 @@ class Item(Object):
             A list of parsed GarlandTools data regarding Tradeshops.
 
         """
-        if self.garlandtools_data is None:
-            return None
-
         try:
-            return self._tradeshops
+            if self.garlandtools_data is None:
+                return None
+
+            return self._tradeshops  # noqa: TRY300
         except AttributeError:
             return None
 
@@ -2718,12 +2927,42 @@ class Item(Object):
 
         return JobRecipe(data=data, item=self, moogle=self._moogle)
 
+    def get_recipes(self) -> Optional[list[Recipe]]:
+        """Fetches all Recipe objects that this :class:`Item` is an ingredient for.
+
+        Returns
+        -------
+        :class:`Optional[list[Recipe]]`
+            A list of :class:`Recipe` objects pre populated related to this :class:`Item`.
+
+        """
+        recipe_ids: list[int] | None = self.material_for
+        results: list[Recipe] = []
+
+        if recipe_ids is None:
+            return None
+        for entry in recipe_ids:
+            try:
+                data: Optional[DataTypeAliases] = self._moogle._recipes.get(str(entry), None)
+                if data is None or "item_result" not in data:
+                    LOGGER.warning("<%s.%s> | Failed to find a Recipe ID. | Recipe ID: %s", __class__.__name__, "get_recipes", entry)
+                    continue
+                item: Item = self._moogle.get_item(str(data["item_result"]), limit_results=1)
+                res = Recipe(recipe_id=str(entry), data=data, item=item, moogle=self._moogle)
+
+            except MoogleLookupError:
+                LOGGER.warning("<%s.%s> | Failed to find a Recipe ID. | Recipe ID: %s", __class__.__name__, "get_recipes", entry)
+                continue
+            if res not in results:
+                results.append(res)
+        return results if len(results) > 0 else None
+
     async def get_current_marketboard(self, **kwargs: Unpack[CurMarketBoardParams]) -> Optional[CurrentData]:
         """Retrieve the current Marketboard data for this item, while also setting the `<Item.mb_current>` property.
 
         Parameters
         ----------
-        **kwargs: :class:`Unpack[CurMarketBoardParams]`
+        **kwargs : :class:`Unpack[CurMarketBoardParams]`
             Any additional params to pass to `<UniversalisAPI.get_bulk_current_data()>`.
 
         Returns
@@ -2749,7 +2988,7 @@ class Item(Object):
 
         Parameters
         ----------
-        **kwargs: :class:`Unpack[MarketBoardParams]`
+        **kwargs : :class:`Unpack[MarketBoardParams]`
             Any additional parameters to change the results of the data.
 
         Returns
@@ -2762,7 +3001,7 @@ class Item(Object):
             self.external.mb_history = await self._moogle._universalis.get_history_data(item=self.id, **kwargs)
         except UniversalisError:
             LOGGER.error(
-                "<%s.%S> | Failed to get Universalis History Marketboard data | Item: %s",
+                "<%s.%s> | Failed to get Universalis History Marketboard data | Item: %s",
                 __class__.__name__,
                 "get_history_marketboard",
                 self.id,
@@ -2798,13 +3037,13 @@ class Item(Object):
 
         Parameters
         ----------
-        icon_type: :class:`IconType`
+        icon_type : :class:`IconType`
             The "type" or "category" of icon the `icon_id` belongs to,
             such as an item having it's category be `IconType.item`; default is `IconType.item`.
-        thumbnail: :class:`bool`, optional
+        thumbnail : :class:`bool`, optional
             If you want a lower resolution icon image, by default is `True`
             - Not all Icons have a high resolution image, so having this on by default guarantees a result(typically).
-        content_only: :class:`bool`, optional
+        content_only : :class:`bool`, optional
             A flag that causes our `self._request` function to only return raw `bytes`
             data instead of JSON or similar, by default is `True`.
 
@@ -2945,41 +3184,41 @@ class JobRecipe(Object):
 
     Attributes
     ----------
-    CRP: :class:`Optional[Recipe]`
-        Carpenter related Job Recipe, if applicable.
-    BSM: :class:`Optional[Recipe]`
-        Blacksmith related Job Recipe, if applicable.
-    ARM: :class:`Optional[Recipe]`
-        Armorsmith related Job Recipe, if applicable.
-    GSM: :class:`Optional[Recipe]`
-        Goldsmith related Job Recipe, if applicable.
-    LTW: :class:`Optional[Recipe]`
-        Leatherworker related Job Recipe, if applicable.
-    WVR: :class:`Optional[Recipe]`
-        Weaver related Job Recipe, if applicable.
-    ALC: :class:`Optional[Recipe]`
-        Alchemist related Job Recipe, if applicable.
-    CUL: :class:`Optional[Recipe]`
-        Culinarian related Job Recipe, if applicable.
+    CRP : :class:`Optional[Recipe]`
+        The Recipe specific for the job of a Carpenter, if applicable.
+    BSM : :class:`Optional[Recipe]`
+        The Recipe specific for the job of a Blacksmith, if applicable.
+    ARM : :class:`Optional[Recipe]`
+        The Recipe specific for the job of a Armorsmith, if applicable.
+    GSM : :class:`Optional[Recipe]`
+        The Recipe specific for the job of a Goldsmith, if applicable.
+    LTW : :class:`Optional[Recipe]`
+        The Recipe specific for the job of a Leatherworker, if applicable.
+    WVR : :class:`Optional[Recipe]`
+        The Recipe specific for the job of a Weaver, if applicable.
+    ALC : :class:`Optional[Recipe]`
+        The Recipe specific for the job of a Alchemist, if applicable.
+    CUL : :class:`Optional[Recipe]`
+        The Recipe specific for the job of a Culinarian, if applicable.
 
     """
 
     CRP: Optional[Recipe]
-    "Carpenter related Job Recipe, if applicable."
+    "The Recipe specific for the job of a Carpenter, if applicable."
     BSM: Optional[Recipe]
-    "Blacksmith related Job Recipe, if applicable."
+    "The Recipe specific for the job of a Blacksmith, if applicable."
     ARM: Optional[Recipe]
-    "Armorsmith related Job Recipe, if applicable."
+    "The Recipe specific for the job of a Armorsmith, if applicable."
     GSM: Optional[Recipe]
-    "Goldsmith related Job Recipe, if applicable."
+    "The Recipe specific for the job of a Goldsmith, if applicable."
     LTW: Optional[Recipe]
-    "Leatherworker related Job Recipe, if applicable."
+    "The Recipe specific for the job of a Leatherworker, if applicable."
     WVR: Optional[Recipe]
-    "Weaver related Job Recipe, if applicable."
+    "The Recipe specific for the job of a Weaver, if applicable."
     ALC: Optional[Recipe]
-    "Alchemist related Job Recipe, if applicable."
+    "The Recipe specific for the job of a Alchemist, if applicable."
     CUL: Optional[Recipe]
-    "Culinarian related Job Recipe, if applicable."
+    "The Recipe specific for the job of a Culinarian, if applicable."
     _id: Optional[int]
     _item: Item
 
@@ -2999,11 +3238,11 @@ class JobRecipe(Object):
 
         Parameters
         ----------
-        data: :class:`RecipeLookUpData`
+        data : :class:`RecipeLookUpData`
             The JSON data.
-        item: :class:`Item`
+        item : :class:`Item`
             The Final Fantasy :class:`Item` object associated to the :class:`Recipe` data.
-        **kwargs: :class:`Unpack[ObjectParams]`
+        **kwargs : :class:`Unpack[ObjectParams]`
             Any additional functionality such as a :class:`Angler` object or :class:`UniversalisAPI` object.
             - By default the :class:`Moogle` object is required for functionality sake.
 
@@ -3033,11 +3272,12 @@ class JobRecipe(Object):
                 setattr(self, key, None)
 
     def __iter__(self) -> Iterator[Recipe]:
+        """Yields each job-specific :class:`Recipe` associated with the :class:`JobRecipe`."""
         _iter = 0
         while _iter < len(self.__slots__):
             try:
                 attr = self.__slots__[_iter]
-                data = getattr(self, attr)
+                data: Recipe | int | None = getattr(self, attr)
                 # We don't want to return any `int` or `None` values when during our loops.
                 if isinstance(data, int) or data is None:
                     _iter += 1
@@ -3049,9 +3289,23 @@ class JobRecipe(Object):
             yield data
 
     def __len__(self) -> int:
+        """Return the number of job-specific :class:`Recipe` objects in the :class:`JobRecipe`."""
         return len([entry for entry in self])  # noqa: C416
 
     def __getitem__(self, job: int) -> Recipe:
+        """Return the :class:`Recipe` at the given index position.
+
+        Parameters
+        ----------
+        job : :class:`int`
+            The index of the job-specific recipe to retrieve.
+
+        Returns
+        -------
+        :class:`Recipe`
+            The :class:`Recipe` at the specified index.
+
+        """
         return list(self)[job]
 
     def _get_recipe(self, recipe_id: str) -> Recipe:
@@ -3059,7 +3313,7 @@ class JobRecipe(Object):
 
         Parameters
         ----------
-        recipe_id: :class:`str`
+        recipe_id : :class:`str`
             The recipe ID.
 
         Returns
@@ -3104,9 +3358,9 @@ class JobRecipe(Object):
 
         Parameters
         ----------
-        count: :class:`int`, optional.
+        count : :class:`int`, optional.
             Number of "ingredients" times number of Items to craft, default is 1.
-        **kwargs: :class:`Unpack[CurMarketBoardParams]`
+        **kwargs : :class:`Unpack[CurMarketBoardParams]`
             Any additional params to pass to `<UniversalisAPI.get_bulk_current_data()>`.
 
         Returns
@@ -3133,59 +3387,59 @@ class Recipe(Object):
 
     Attributes
     ----------
-    id: :class:`int`
+    id : :class:`int`
         The Final Fantasy 14 Recipe ID.
-    craft_type: :class:`Optional[CraftType]`, optional
+    craft_type : :class:`Optional[CraftType]`, optional
         The Job this recipe belongs too, if applicable.
-    recipe_level_table: :class:`RecipeLevelData`
+    recipe_level_table : :class:`RecipeLevelData`
         The characteristics and details about the recipe, such as difficulty and craftsmanship required.
-    item_result: :class:`Item`
+    item_result : :class:`Item`
         The resulting Final Fantasy 14 Item object.
-    amount_result: :class:`int`
+    amount_result : :class:`int`
         The number of items recieved after completing the crafting recipe.
-    ingredient0: :class:`Item`
+    ingredient0 : :class:`Item`
         The Final Fantasy 14 item for the ingredient of the recipe, if applicable.
-    amount_ingredient0: :class:`int`
+    amount_ingredient0 : :class:`int`
         The quantity required for the ingredient of the recipe, if applicable.
-    ingredient1: :class:`Item`
+    ingredient1 : :class:`Item`
         The Final Fantasy 14 item for the ingredient of the recipe, if applicable.
-    amount_ingredient1: :class:`int`
+    amount_ingredient1 : :class:`int`
         The quantity required for the ingredient of the recipe, if applicable.
-    ingredient2: :class:`Item`
+    ingredient2 : :class:`Item`
         The Final Fantasy 14 item for the ingredient of the recipe, if applicable.
-    amount_ingredient2: :class:`int`
+    amount_ingredient2 : :class:`int`
         The quantity required for the ingredient of the recipe, if applicable.
-    ingredient3: :class:`Item`
+    ingredient3 : :class:`Item`
         The Final Fantasy 14 item for the ingredient of the recipe, if applicable.
-    amount_ingredient3: :class:`int`
+    amount_ingredient3 : :class:`int`
         The quantity required for the ingredient of the recipe, if applicable.
-    ingredient4: :class:`Item`
+    ingredient4 : :class:`Item`
         The Final Fantasy 14 item for the ingredient of the recipe, if applicable.
-    amount_ingredient4: :class:`int`
+    amount_ingredient4 : :class:`int`
         The quantity required for the ingredient of the recip, if applicablee.
-    ingredient5: :class:`Item`
+    ingredient5 : :class:`Item`
         The Final Fantasy 14 item for the ingredient of the recipe, if applicable.
-    amount_ingredient5: :class:`int`
+    amount_ingredient5 : :class:`int`
         The quantity required for the ingredient of the recipe, if applicable.
-    ingredient6: :class:`Item`
+    ingredient6 : :class:`Item`
         The Final Fantasy 14 item for the ingredient of the recipe, if applicable.
-    amount_ingredient6: :class:`int`
+    amount_ingredient6 : :class:`int`
         The quantity required for the ingredient of the recipe, if applicable.
-    ingredient7: :class:`Item`
+    ingredient7 : :class:`Item`
         The Final Fantasy 14 item for the ingredient of the recipe, if applicable.
-    amount_ingredient7: :class:`int`
+    amount_ingredient7 : :class:`int`
         The quantity required for the ingredient of the recipe, if applicable.
-    can_quick_synth: :class:`bool`
+    can_quick_synth : :class:`bool`
         If the recipe supports quick sythesis or not.
-    can_hq: :class:`bool`
+    can_hq : :class:`bool`
         If the recipe can be high-quality or not.
-    status_required: :class:`int`
+    status_required : :class:`int`
         If the recipe requires a buff or status effect to craft. (Think Ixali daily quests.)
-    item_required: :class:`int`
+    item_required : :class:`int`
         If the recipe requires a specific item to be equiped. (Think Ixali daily quests.)
-    is_specialization_required: :class:`int`
+    is_specialization_required : :class:`int`
         If the recipe requires a "book" or similar to be acquired first.
-    is_expert: :class:`bool`
+    is_expert : :class:`bool`
         If the recipe is an expert craft or not.
 
     """
@@ -3253,13 +3507,13 @@ class Recipe(Object):
 
         Parameters
         ----------
-        recipe_id: :class:`int`
+        recipe_id : :class:`int`
             The Final Fantasy 14 recipe id.
-        data: :class:`RecipeData`
+        data : :class:`RecipeData`
             The JSON data.
-        item: :class:`Item`
+        item : :class:`Item`
             The Final Fantasy :class:`Item` object associated to this :class:`Recipe`.
-        **kwargs: :class:`Unpack[ObjectParams]`
+        **kwargs : :class:`Unpack[ObjectParams]`
             Any additional functionality such as a :class:`Angler` object or :class:`UniversalisAPI` object.
             - By default the :class:`Moogle` object is required for functionality sake.
 
@@ -3293,7 +3547,8 @@ class Recipe(Object):
                 elif key.startswith("amount_ingredient"):
                     if value == 0:
                         setattr(self, key, None)
-                    setattr(self, key, value)
+                    else:
+                        setattr(self, key, value)
 
                 elif key == "craft_type":
                     try:
@@ -3351,9 +3606,9 @@ class Recipe(Object):
 
         Parameters
         ----------
-        count: :class:`int`, optional.
+        count : :class:`int`, optional.
             Number of "ingredients" times number of Items to craft, default is 1.
-        **kwargs: :class:`Unpack[CurMarketBoardParams]`
+        **kwargs : :class:`Unpack[CurMarketBoardParams]`
             Any additional params to pass to `<UniversalisAPI.get_bulk_current_data()>`.
 
         Returns
@@ -3386,10 +3641,45 @@ class Recipe(Object):
                 await item.get_current_marketboard(**kwargs)
 
             # This is for the item if it has it's own recipe
-            if item.jobrecipes is not None:
-                res: dict[int, ShoppingItem] | None = await item.jobrecipes.get_crafting_cost(count=ingredient[1] * count, **kwargs)
+            if item.recipe is not None:
+                res: dict[int, ShoppingItem] | None = await item.recipe.get_crafting_cost(count=ingredient[1] * count, **kwargs)
                 if res is not None:
                     results[item.id]["ingredients"] = res
+
+        return results
+
+    def get_base_materials(self, *, count: int = 1) -> dict[int, ShoppingItem]:
+        """Create an array containing all of the base ingredients for a :class:`Recipe` including all pre-crafts.
+
+        Parameters
+        ----------
+        count : :class:`int`, optional
+            The number of Crafts, by default 1.
+
+        Returns
+        -------
+        :class:`dict[int, ShoppingItem]`
+            An array structured by Item ID as an int(key) with the value "item"(:class:`Item`) and "count"(:class:`int`).
+        ```
+        {"1234": {"item": :class:`Item`, "count": :class:`int`}}
+        ```
+
+        """
+        results: dict[int, ShoppingItem] = {}
+        for ingredient, count in self:
+            # No recipe; so a simple update will suffice.
+            if ingredient.recipe is None:
+                # Update count, due to existing.
+                if ingredient.id in results:
+                    entry: ShoppingItem | None = results.get(ingredient.id)
+                    if entry is None:
+                        continue
+                    entry["count"] += count
+                else:
+                    # Otherwise, add to our array.
+                    results[ingredient.id] = {"item": ingredient, "count": count}
+            else:
+                results.update(ingredient.recipe.get_base_materials(count=count))
 
         return results
 
@@ -3398,8 +3688,8 @@ class Recipe(Object):
         """The cummilative total of every ingredient and it's quantity."""
         val = 0
         for item, quantity in self:
-            if item.jobrecipes is not None:
-                val += item.jobrecipes[0].total_ingredient_quantity
+            if item.recipe is not None:
+                val += item.recipe.total_ingredient_quantity
                 continue
             val += quantity
         return val
@@ -3414,18 +3704,18 @@ class Fish(Object):
 
     Attributes
     ----------
-    item_id: :class:`int`
+    item_id : :class:`int`
         The item ID.
-    name: :class:`Optional[str]`
+    name : :class:`Optional[str]`
         The name of the Fish.
-    angler_id: :class:`Optional[int]`
+    angler_id : :class:`Optional[int]`
         The ID of the fish.
 
     Properties
     -----------
-    angler_data: :class:`Optional[list[AnglerFish]]`
+    angler_data : :class:`Optional[list[AnglerFish]]`
         Houses the FF14Angler information retrieved from `<ItemFish.get_angler_data>`.
-    angler_url: :class:`str`
+    angler_url : :class:`str`
         The FF14Angler website url for the Fish.
 
     """
@@ -3445,11 +3735,11 @@ class Fish(Object):
 
         Parameters
         ----------
-        data: :class:`DataTypeAliases`
+        data : :class:`DataTypeAliases`
             Generic typed as the data structure being passed in is typically a dict.
-        angler: :class:`Angler`
+        angler : :class:`Angler`
             The :class:`Angler` object to handle data lookup.
-        moogle: :class:`Moogle`
+        moogle : :class:`Moogle`
             The :class:`Moogle` object that created this class.
 
         """
@@ -3486,7 +3776,7 @@ class Fish(Object):
 
         Parameters
         ----------
-        best_chance: :class:`bool`, optional
+        best_chance : :class:`bool`, optional
             Returns the highest percent catch chance by bait and location only, by default False.
             - The first entry of :class:`AnglerFish.baits` would be the "best percent catch".
 
@@ -3530,7 +3820,8 @@ class Fish(Object):
         LOGGER.debug("Checking Best Chance: %s | Type: %s | Entries: %s", best_chance, type(self), len(data))
         for entry in fish_locs:
             res: Optional[FishingDataPartial | dict[int, FishingDataPartial]] = await self._angler.get_location_fish_data(
-                location_id=entry, fish_id=self.angler_id,
+                location_id=entry,
+                fish_id=self.angler_id,
             )
             if res is None:
                 continue
@@ -3590,28 +3881,28 @@ class Fishing(Fish):
 
     Attributes
     ----------
-    item: :class:`Item`
+    item : :class:`Item`
         The associated :class:`Item` object.
-    name: :class:`Optional[str]`
+    name : :class:`Optional[str]`
         The name of the Fish.
-    angler_id: :class:`Optional[int]`
+    angler_id : :class:`Optional[int]`
         The ID of the fish.
-    text: :class:`str`
+    text : :class:`str`
         Any description or text if applicable.
-    ocean_stars: :class:`int`
+    ocean_stars : :class:`int`
         The number of stars.
-    is_hidden: :class:`bool`
+    is_hidden : :class:`bool`
         If the location is hidden or not.
 
 
     Properties
     -----------
-    angler_data: :class:`Optional[list[AnglerFish]]`
+    angler_data : :class:`Optional[list[AnglerFish]]`
         Houses the FF14Angler data retrieved by :class:`Self.get_angler_data()`.
-    angler_url: :class:`str`
+    angler_url : :class:`str`
         The FF14Angler website url for the Fish.
-    fishing_spot: :class:`Optional[list[FishingSpot]]`, optional
-        The fishing spot the fish belongs to, if applicable.
+    fishing_spots : :class:`Optional[list[FishingSpot]]`, optional
+        The fishing spots the fish belongs to, if applicable.
 
     """
 
@@ -3635,13 +3926,13 @@ class Fishing(Fish):
 
         Parameters
         ----------
-        data: :class:`FishParameterData`
+        data : :class:`FishParameterData`
             Generic typed as the data structure being passed in is typically a dict.
-        angler: :class:`Angler`
+        angler : :class:`Angler`
             The :class:`Angler` object to handle data lookup.
-        item: :class:`Item`
+        item : :class:`Item`
             The Final Fantasy :class:`Item` object associated to the Fishing data.
-        moogle: :class:`Moogle`
+        moogle : :class:`Moogle`
             The :class:`Moogle` object that created this class.
 
         """
@@ -3664,10 +3955,28 @@ class Fishing(Fish):
         self.item: Item = item
 
     def _get_fishing_spot_byid(self, spot_id: int) -> FishingSpot:
+        """Look up a :class:`FishingSpot` by its spot ID.
+
+        Parameters
+        ----------
+        spot_id : :class:`int`
+            The fishing spot ID to look up.
+
+        Returns
+        -------
+        :class:`FishingSpot`
+            The :class:`FishingSpot` object corresponding to the provided ID.
+
+        Raises
+        ------
+        :class:`MoogleLookupError`
+            If the spot ID cannot be found or the data is missing required keys.
+
+        """
         LOGGER.debug(
             "<%s.%s> | Searching... spot_id: %s | entries: %s",
             __class__.__name__,
-            "_get_fishing_spot",
+            "_get_fishing_spot_byid",
             spot_id,
             len(self._moogle._fishing_spot),
         )
@@ -3678,15 +3987,28 @@ class Fishing(Fish):
         return FishingSpot(data=data, item=self.item, moogle=self._moogle)
 
     def _get_fishing_spots(self) -> list[FishingSpot]:
+        """Retrieve all :class:`FishingSpot` objects associated with the current fish item.
+
+        Returns
+        -------
+        :class:`list[FishingSpot]`
+            A list of :class:`FishingSpot` objects for all spots where the fish item can be caught.
+
+        Raises
+        ------
+        :class:`MoogleLookupError`
+            If no fishing spot reference data is found for the current item ID.
+
+        """
         LOGGER.debug(
             "<%s.%s> | Getting all Fishing Spots for Item ID: %s | entries: %s",
             __class__.__name__,
-            "_get_fishing_spot",
+            "_get_fishing_spots",
             self.item_id,
             len(self._moogle._fishing_spots_ref),
         )
         data: Optional[list[int]] = self._moogle._fishing_spots_ref.get(str(self.item_id), None)
-        if data is None or len(data) < 0:
+        if data is None or len(data) == 0:
             raise MoogleLookupError(str(self.item_id), "fishing_spot_id", "_get_fishing_spots", self)
         return [self._get_fishing_spot_byid(entry) for entry in data]
 
@@ -3739,24 +4061,24 @@ class SpearFishing(Fish):
 
     Attributes
     ----------
-    description: :class:`str`
+    description : :class:`str`
         The description related to the Fish.
-    territory_type: :class:`SpearFishingSpot`
+    territory_type : :class:`SpearFishingSpot`
         Similar to :class:`FishingSpot` but specifically for spear fishing locations.
-    is_visible: :class:`bool`
+    is_visible : :class:`bool`
         If the fish is visible.
-    item: :class:`Item`
+    item : :class:`Item`
         The associated :class:`Item` object.
-    name: :class:`Optional[str]`
+    name : :class:`Optional[str]`
         The name of the Fish.
-    angler_id: :class:`Optional[int]`
+    angler_id : :class:`Optional[int]`
         The ID of the fish.
 
     Properties
     -----------
-    angler_data: :class:`Optional[list[AnglerFish]]`
+    angler_data : :class:`Optional[list[AnglerFish]]`
         Houses the FF14Angler data retrieved by :class:`Self.get_angler_data()`.
-    angler_url: :class:`str`
+    angler_url : :class:`str`
         The FF14Angler website url for the Fish.
 
 
@@ -3780,13 +4102,13 @@ class SpearFishing(Fish):
 
         Parameters
         ----------
-        data: :class:`SpearFishingItemData`
+        data : :class:`SpearFishingItemData`
             Generic typed as the data structure being passed in is typically a dict.
-        item: :class:`Item`
+        item : :class:`Item`
             The Final Fantasy :class:`Item` object associated to the SpearFishing data.
-        angler: :class:`Angler`
+        angler : :class:`Angler`
             The :class:`Angler` object to handle data lookup.
-        moogle: :class:`Moogle`
+        moogle : :class:`Moogle`
             The :class:`Moogle` object that created this class.
 
         """
@@ -3823,6 +4145,24 @@ class SpearFishing(Fish):
         self.item: Item = item
 
     def _get_spearfishing_spot(self, record_type: int) -> SpearFishingSpot:
+        """Look up a :class:`SpearFishingSpot` by its record type ID.
+
+        Parameters
+        ----------
+        record_type : :class:`int`
+            The spearfishing notebook record type ID to look up.
+
+        Returns
+        -------
+        :class:`SpearFishingSpot`
+            The :class:`SpearFishingSpot` object corresponding to the provided record type.
+
+        Raises
+        ------
+        :class:`MoogleLookupError`
+            If the record type cannot be found or the data is missing required keys.
+
+        """
         LOGGER.debug(
             "<%s.%s> | Searching... record_type: %s | entries: %s",
             __class__.__name__,
@@ -3841,20 +4181,20 @@ class SpearFishingSpot(Object):
 
     Attributes
     ----------
-    gathering_level: :class:`GatheringItemLevel`
+    gathering_level : :class:`GatheringItemLevel`
         The characteristics and attributes related to the Spearfishing node location.
-    is_shadow_node: :class:`bool`
+    is_shadow_node : :class:`bool`
         If the node is a shadow node or not.
-    x: :class:`int`
+    x : :class:`int`
         In game `X` coordinate.
-    y: :class:`int`
+    y : :class:`int`
         In game `Y` coordinate.
-    place_name: :class:`PlaceName`
+    place_name : :class:`PlaceName`
         The Final Fantasy 14 place the Spearfishing spot is located.
 
     Properties
     ----------
-    angler_url: :class:`str`
+    angler_url : :class:`str`
         The FF14Angler website url for the Spot.
 
     """
@@ -3878,11 +4218,11 @@ class SpearFishingSpot(Object):
 
         Parameters
         ----------
-        data: :class:`DataTypeAliases`
+        data : :class:`DataTypeAliases`
             Generic typed as the data structure being passed in is typically a dict.
-        angler: :class:`Angler`
+        angler : :class:`Angler`
             The :class:`Angler` object to handle data lookup.
-        moogle: :class:`Moogle`
+        moogle : :class:`Moogle`
             The :class:`Moogle` object that created this class.
 
         """
@@ -3934,42 +4274,42 @@ class FishingSpot(Object):
 
     Attributes
     ----------
-    gathering_level: :class:`int`
+    gathering_level : :class:`int`
         The gathering job level required.
-    fishing_spot_category: :class:`FishingSpotCategory`
+    fishing_spot_category : :class:`FishingSpotCategory`
         The type of Fishing spot. eg. Ocean, Lava, etc...
-    rare: :class:`bool`
+    rare : :class:`bool`
         If the Fishing spot is rare or not.
-    x: :class:`int`
+    x : :class:`int`
         In game `X` coordinate.
-    z: :class:`int`
+    z : :class:`int`
         In game `Z` coordinate.
-    item0: :class:`int` | :class:`Item`
+    item0 : :class:`int` | :class:`Item`
         The Final Fantasy 14 item of what Fish can be caught in this spot, if applicable.
-    item1: :class:`int` | :class:`Item`
+    item1 : :class:`int` | :class:`Item`
         The Final Fantasy 14 item of what Fish can be caught in this spot, if applicable.
-    item2: :class:`int` | :class:`Item`
+    item2 : :class:`int` | :class:`Item`
         The Final Fantasy 14 item of what Fish can be caught in this spot, if applicable.
-    item3: :class:`int` | :class:`Item`
+    item3 : :class:`int` | :class:`Item`
         The Final Fantasy 14 item of what Fish can be caught in this spot, if applicable.
-    item4: :class:`int` | :class:`Item`
+    item4 : :class:`int` | :class:`Item`
         The Final Fantasy 14 item of what Fish can be caught in this spot, if applicable.
-    item5: :class:`int` | :class:`Item`
+    item5 : :class:`int` | :class:`Item`
         The Final Fantasy 14 item of what Fish can be caught in this spot, if applicable.
-    item6: :class:`int` | :class:`Item`
+    item6 : :class:`int` | :class:`Item`
         The Final Fantasy 14 item of what Fish can be caught in this spot, if applicable.
-    item7: :class:`int` | :class:`Item`
+    item7 : :class:`int` | :class:`Item`
         The Final Fantasy 14 item of what Fish can be caught in this spot, if applicable.
-    item8: :class:`int` | :class:`Item`
+    item8 : :class:`int` | :class:`Item`
         The Final Fantasy 14 item of what Fish can be caught in this spot, if applicable.
-    item9: :class:`int` | :class:`Item`
+    item9 : :class:`int` | :class:`Item`
         The Final Fantasy 14 item of what Fish can be caught in this spot, if applicable.
-    place_name: :class:`PlaceName`
+    place_name : :class:`PlaceName`
         The Final Fantasy 14 place the Fishing spot is located.
 
     Properties
     ----------
-    angler_url: :class:`str`
+    angler_url : :class:`str`
         The FF14Angler website url for the Spot.
 
     """
@@ -4018,11 +4358,11 @@ class FishingSpot(Object):
 
         Parameters
         ----------
-        data: :class:`FishingSpotData`
+        data : :class:`FishingSpotData`
             The JSON data.
-        item: :class:`Item`
+        item : :class:`Item`
             The Final Fantasy :class:`Item` object associated to the :class:`Fishing` data.
-        **kwargs: :class:`Unpack[ObjectParams]`
+        **kwargs : :class:`Unpack[ObjectParams]`
             Any additional functionality such as a :class:`Angler` object or :class:`UniversalisAPI` object.
             - By default the :class:`Moogle` object is required for functionality sake.
 
@@ -4109,13 +4449,13 @@ class Gathering(Object):
 
     Attributes
     ----------
-    gathering_item_level: :class:`GatheringLevel`
+    gathering_item_level : :class:`GatheringLevel`
         The item level of the Item and the Stars required if any.
-    quest: :class:`bool`
+    quest : :class:`bool`
         If the item is from a quest or not.
-    is_hidden: :class:`bool`
+    is_hidden : :class:`bool`
         If the item is hidden or not.
-    item: :class:`Item`
+    item : :class:`Item`
         The associated :class:`Item` object.
 
     """
@@ -4151,11 +4491,11 @@ class Gathering(Object):
 
         Parameters
         ----------
-        data: :class:`GatheringData`
+        data : :class:`GatheringData`
             The JSON data.
-        item: :class:`Item`
+        item : :class:`Item`
             The Final Fantasy :class:`Item` object associated to the Gathering data.
-        **kwargs: :class:`Unpack[ObjectParams]`
+        **kwargs : :class:`Unpack[ObjectParams]`
             Any additional functionality such as a :class:`Angler` object or :class:`UniversalisAPI` object.
             - By default the :class:`Moogle` object is required for functionality sake.
 
@@ -4189,9 +4529,9 @@ class Gathering(Object):
 
         Parameters
         ----------
-        count: :class:`int`, optional
+        count : :class:`int`, optional
             The number of "nodes" to lookup, by default 5.
-        fetch_data: :class:`bool`, optional
+        fetch_data : :class:`bool`, optional
             Force fetch GarlandTools Data for parsing, by default False.
 
         Returns
@@ -4238,9 +4578,9 @@ class GatheringLevel(Object):
 
     Attributes
     ----------
-    gathering_item_level: :class:`int`
+    gathering_item_level : :class:`int`
         The item level of the item.
-    stars: :class:`int`
+    stars : :class:`int`
         The number of stars the item has.
 
     """
@@ -4255,9 +4595,9 @@ class GatheringLevel(Object):
 
         Parameters
         ----------
-        data: :class:`GatheringItemLevelData`
+        data : :class:`GatheringItemLevelData`
             The JSON data.
-        **kwargs: :class:`Unpack[ObjectParams]`
+        **kwargs : :class:`Unpack[ObjectParams]`
             Any additional functionality such as a :class:`Angler` object or :class:`UniversalisAPI` object.
             - By default the :class:`Moogle` object is required for functionality sake.
 
@@ -4279,31 +4619,31 @@ class GatheringNode(Object):
 
     Attributes
     ----------
-    areaid: :class:`int`
+    areaid : :class:`int`
         The Garlandtools Data area ID.
-    patch: :class:`Expansion`
+    patch : :class:`Expansion`
         The Final Fantasy Expansion the Node is located in.
-    type: :class:`int`
+    type : :class:`int`
         The Type of Node, Logging, Harvesting, Mining and Quarrying.
-    points: :class:`list[IDCount]`
+    points : :class:`list[IDCount]`
         UNK...
-    items: :class:`list[Item]`
+    items : :class:`list[Item]`
         A list of available items from the Node.
-    bonus: :class:`list[int]`
+    bonus : :class:`list[int]`
         Any bonus "buffs" from the node.
-    zoneid: :class:`int`
+    zoneid : :class:`int`
         The Zone ID.
-    radius: :class:`int`
+    radius : :class:`int`
         How large of a spawn area around the coords the Node can spawn.
-    coords: :class:`list[float]`
+    coords : :class:`list[float]`
         The centerpoint for the spawn area of Nodes.
-    lvl: :class:`int`
+    lvl : :class:`int`
         The level of the Node.
-    zone_name: :class:`Optional[PlaceName]`
+    zone_name : :class:`Optional[PlaceName]`
         The name of the Zone as :class:`PlaceName`.
-    area_name: :class:`str`
+    area_name : :class:`str`
         The name of the Sub Area of the Zone, aka `Node['name']`
-    node_id: :class:`int`
+    node_id : :class:`int`
         The original `Node['id']` value.
 
     """
@@ -4342,11 +4682,11 @@ class GatheringNode(Object):
 
         Parameters
         ----------
-        data: :class:`Node`
+        data : :class:`Node`
             The GarlandTools Node information as a JSON dict.
-        gathering: :class:`Gathering`
+        gathering : :class:`Gathering`
             The :class:`Gathering` object or Item the Node information belongs to.
-        **kwargs: :class:`Unpack[ObjectParams]`
+        **kwargs : :class:`Unpack[ObjectParams]`
             Any additional functionality such as a :class:`Angler` object or :class:`UniversalisAPI` object.
             - By default the :class:`Moogle` object is required for functionality sake.
 
@@ -4405,7 +4745,7 @@ class PlaceName(Object):
 
     Attributes
     ----------
-    name: :class:`str`
+    name : :class:`str`
         The name of the Final Fantasy 14 place.
 
     """
@@ -4419,16 +4759,16 @@ class PlaceName(Object):
 
         Parameters
         ----------
-        data: :class:`PlaceNameData`
+        data : :class:`PlaceNameData`
             The JSON data.
-        **kwargs: :class:`Unpack[ObjectParams]`
+        **kwargs : :class:`Unpack[ObjectParams]`
             Any additional functionality such as a :class:`Angler` object or :class:`UniversalisAPI` object.
             - By default the :class:`Moogle` object is required for functionality sake.
 
         """
         super().__init__(data=data, moogle=kwargs["moogle"])
         self._repr_keys = ["name"]
-        self.name = data.get("name", None)
+        self.name = data.get("name", data.get("name_no_article", ""))
 
 
 class SuggestedPrice:
@@ -4436,22 +4776,22 @@ class SuggestedPrice:
 
     Attributes
     ----------
-    name: :class:`str`
+    name : :class:`str`
         The
-    item_id: :class:`int`
+    item_id : :class:`int`
         The Final Fantasy 14 item ID.
-    item_quality: :class:`ItemQuality`, optional
+    item_quality : :class:`ItemQuality`, optional
             The quality of the Item to query, by default `<ItemQuality>.NQ`.
-    world_or_dc: :class:`DataCenter | World`, optional
+    world_or_dc : :class:`DataCenter | World`, optional
         The Final Fantasy 14 World or Datacenter to query your results for, by default `<UniversalisAPI>.datacenter`.
         - The default is a datacenter for the library, `<DataCenter>.Crystal`.
-    num_listings: :class:`int`, optional
+    num_listings : :class:`int`, optional
         The number of listing results for the query, by default 10.
-    current_metrics: :class:`SuggestedPriceMetrics`
+    current_metrics : :class:`SuggestedPriceMetrics`
         The metrics information based upon `CurrentDataEntries`.
-    history_metrics: :class:`SuggestedPriceMetrics`
+    history_metrics : :class:`SuggestedPriceMetrics`
         The metrics information based upon the `HistoryDataEntries`.
-    stacksize: :class:`str`
+    stacksize : :class:`str`
         The Optimal stacksize calculated.
 
     """
@@ -4489,9 +4829,11 @@ class SuggestedPrice:
         self.stacksize = stacksize
 
     def __str__(self) -> str:
+        """Return a string representation of the :class:`SuggestedPrice`."""
         return self.__repr__()
 
     def __repr__(self) -> str:
+        """Return a formatted summary of price insights for the item."""
         temp: list[str] = []
         temp.extend((
             f"Price Insight for: {self.name} ({self.item_id}) | Item Quality: {self.item_quality} | World: {self.world_or_dc} | Sample Size: {self.num_of_listings}",  # noqa: E501
@@ -4509,15 +4851,15 @@ class SuggestedPriceMetrics(NamedTuple):
 
     Attributes
     ----------
-    highest_price: :class:`int`
+    highest_price : :class:`int`
         The highest price in the listings.
-    lowest_price: :class:`int`
+    lowest_price : :class:`int`
         The lowest price in the listings.
-    mean_price: :class:`float`
+    mean_price : :class:`float`
         Also known as the "average".
-    diff_price: :class:`float`
+    diff_price : :class:`float`
         The price difference between the current highest and the `mean_price` or average.
-    stacksize: :class:`str`
+    stacksize : :class:`str`
         The most frequent stacksize in the listings.
 
     """

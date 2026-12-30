@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, NotRequired, TypedDict
+from typing import TYPE_CHECKING, NotRequired, Required, TypedDict
 
 if TYPE_CHECKING:
     from . import InventoryItem
@@ -15,6 +15,7 @@ class AllaganToolsInventoryCSV(TypedDict):
     source: str
     inventory_location: str
 
+
 class AllaganToolsData(TypedDict, total=False):
     favourite: bool
     icon: str
@@ -26,6 +27,6 @@ class AllaganToolsData(TypedDict, total=False):
 
 
 class RecipeCrafting(TypedDict, total=False):
-    inventory: list[InventoryItem]
+    inventory: Required[list[InventoryItem]]
     missing: list[InventoryItem]
     used: list[InventoryItem]

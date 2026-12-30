@@ -102,6 +102,15 @@ wheels = [
 ]
 
 [[package]]
+name = "asqlite"
+version = "2.0.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/c3/c6/8349e97598590d1da0675b7ffbbb1c6293af5e9421d0c8683552e1ccab1b/asqlite-2.0.0.tar.gz", hash = "sha256:97645200037f822c170e7dafa8b8422f85983a36e03060e47dcd932c0e1714a3", size = 9077, upload-time = "2024-06-25T12:15:35.711Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/1b/29/bc22327700c07d08894dfcbfb5a82349f533a0190171b3fd2d8b7dc7b8c8/asqlite-2.0.0-py3-none-any.whl", hash = "sha256:271b4206dbab14da93ff191fb03f3166d11d8feec90467653762636810f040b5", size = 8899, upload-time = "2024-06-25T12:15:34.501Z" },
+]
+
+[[package]]
 name = "async-garlandtools"
 version = "1.5.0"
 source = { registry = "https://pypi.org/simple" }
@@ -114,12 +123,12 @@ sdist = { url = "https://files.pythonhosted.org/packages/ff/7c/8b7f24f8d6e68ba42
 
 [[package]]
 name = "async-universalis"
-version = "5.0.1.dev0"
+version = "6.0.0.dev0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aiohttp" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/ef/4e/5530678a8e1135058946b6928c7102b37d05d533d3d521c61255716f296d/async_universalis-5.0.1.dev0.tar.gz", hash = "sha256:3e4aadd0238611ecdad42535f1b59e379c8022868148e631206b97d3df2dd772", size = 1500370, upload-time = "2025-12-24T22:18:10.777Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/70/ec/ad40b19d0c16c56ea933c7985c7dd9ed3d06aea32a661ade81c1783ca9dc/async_universalis-6.0.0.dev0.tar.gz", hash = "sha256:ff0850102808d131499afdaf33d0a975ae09316c72bebe124399e2dbacf8b806", size = 1660170, upload-time = "2026-02-14T20:12:43.942Z" }
 
 [[package]]
 name = "attrs"
@@ -231,6 +240,11 @@ dependencies = [
     { name = "thefuzz" },
 ]
 
+[package.dev-dependencies]
+dev = [
+    { name = "asqlite" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "async-garlandtools", specifier = ">=1.4.1" },
@@ -238,6 +252,9 @@ requires-dist = [
     { name = "beautifulsoup4", specifier = ">=4.13.4" },
     { name = "thefuzz", specifier = ">=0.22.1" },
 ]
+
+[package.metadata.requires-dev]
+dev = [{ name = "asqlite", specifier = ">=2.0.0" }]
 
 [[package]]
 name = "multidict"

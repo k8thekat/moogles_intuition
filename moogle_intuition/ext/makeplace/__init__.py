@@ -17,54 +17,61 @@ along with Moogle's Intuition; see the file COPYING.  If not, write to the Free
 Software Foundation, 51 Franklin Street - Fifth Floor, Boston, MA
 02110-1301, USA.
 """
+
 from __future__ import annotations
 
-import csv
 import datetime
 import logging
-from typing import TYPE_CHECKING, ClassVar, Literal, Optional, Unpack, overload
+from typing import TYPE_CHECKING, Literal, NamedTuple, Optional, Unpack, overload
 
-from moogle_intuition import Item, Moogle
+from moogle_intuition._types import ShoppingItem
 from moogle_intuition.errors import MoogleLookupError
-from moogle_intuition.modules import FishingSpot, PlaceName, SpearFishingSpot
+from moogle_intuition.ext.allagan_tools import ATOOLS_OMIT_INV_LOCS, ATOOLS_OMIT_ITEM_NAMES, AllaganTools, InventoryItem
+from moogle_intuition.modules import PlaceName, SpearFishingSpot
 
-from ._enums import ColorRef, InventoryLocation
+from ._enums import ColorRef
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    # from collections.abc import Iterator
 
     import aiohttp
     from aiohttp_client_cache.session import CachedSession
     from async_garlandtools import GarlandToolsAsync
     from async_universalis import CurrentData, CurrentDataEntries, UniversalisAPI
 
+    from moogle_intuition import Item
     from moogle_intuition._types import CurMarketBoardParams, Shopping, ShoppingCurrency, ShoppingItem
+    from moogle_intuition.ext.allagan_tools import InventoryLocation
     from moogle_intuition.ff14angler import Angler
 
-    from ._types import AllagonToolsInventoryCSV, FurnitureFixtures, FurnitureMaterial, FurnitureProperty, MakePlaceData
-
+    from ._types import FurnitureFixtures, FurnitureMaterial, FurnitureProperty, MakePlaceData
 
 
 LOGGER = logging.getLogger(__name__)
 
-ATOOLS_OMIT_INV_LOCS: list[InventoryLocation] = [
-    InventoryLocation.FREE_COMPANY,
-    InventoryLocation.CURRENCY,
-    InventoryLocation.CRYSTALS,
-    InventoryLocation.GLAMOUR_CHEST,
-    InventoryLocation.MARKET,
-    InventoryLocation.ARMOIRE,
-    InventoryLocation.ARMORY,
-    InventoryLocation.EQUIPPED_GEAR,
-]
+DATETIMEFMT: str = "%d/%m | %H:%M(%Z)"
 
-ATOOLS_OMIT_ITEM_NAMES: list[str] = []
-
-__all__ = ("ATOOLS_OMIT_INV_LOCS", "ATOOLS_OMIT_ITEM_NAMES", "MakePlace")
+__all__ = ("MakePlace",)
+__version__ = "1.0.1"
 
 
-class MakePlace(Moogle):
-    """Handling MakePlace related functionality."""
+class VersionInfo(NamedTuple):
+    major: int
+    minor: int
+    revision: int
+    release_level: Literal["release", "development"]
+
+
+version_info: VersionInfo = VersionInfo(major=1, minor=0, revision=1, release_level="development")
+
+
+class MakePlace(AllaganTools):
+    """Handling MakePlace related functionality.
+
+    .. note::
+        Inherits from :class:`AllaganTools` to compare MakePlace layouts against an Allagan Tools inventory CSV.
+
+    """
 
     def __init__(
         self,
@@ -78,90 +85,17 @@ class MakePlace(Moogle):
 
         Parameters
         ----------
-        session: :class:`Optional[aiohttp.ClientSession]`, optional
+        session : :class:`Optional[aiohttp.ClientSession]`, optional
             A pre-existing `<aiohttp.ClientSession>` object if applicable, by default None.
-        universalis: :class:`Optional[UniversalisAPI]`, optional
+        universalis : :class:`Optional[UniversalisAPI]`, optional
             A pre-existing `<universalis.UniversalisAPI>` object if applicable, by default None.
-        angler: :class:`Optional[Angler]`, optional
+        angler : :class:`Optional[Angler]`, optional
             A pre-existing `<ff14angler.Angler>` object if applicable, by default None.
-        garlandtools: :class:`Optional[GarlandToolsAsync]`, optional
+        garlandtools : :class:`Optional[GarlandToolsAsync]`, optional
             A pre-existing `<async_garlandtools.GarlandToolsAsync>` object if applicable, by default None.
 
         """
         super().__init__(session, universalis, angler, garlandtools)
-
-    def _parse_atools_csv(
-        self,
-        data: bytes | str,
-        *,
-        omit_item_names: Optional[list[str]] = None,
-        omit_inv_locs: Optional[list[InventoryLocation]] = None,
-    ) -> list[InventoryItem]:
-        r"""Parse a Allagon Tools Inventory CSV.
-
-        Take's the `bytes` or `str` array and returns a list of :class:`InventoryItem`.
-        - These objects are a smaller reference of :class:`FFXIVItem` as they contain character specific information.
-
-        Parameters
-        ----------
-        data: :class:`bytes | str `
-            The source of the CSV file data. This assumes the data structure of the CSV file is using `\n` as a seperator for rows.
-        omit_inv_locs: :class:`Optional[list[InventoryLocationEnum]]`, optional
-            The inventory location of the item to omit from our returned list, by default is None.
-            - If `None`, will use the global `ATOOLS_OMIT_INV_LOCS`.
-        omit_item_names: :class:`Optional[list[str]]`, optional
-            Any item names to omit such as `Free Company Credits` as it's not apart of the XIV Item.json, by default [].
-            - If `None`, will use the global `ATOOLS_OMIT_ITEM_NAMES`.
-
-        Returns
-        -------
-        :class:`list[InventoryItem]`
-            Returns a list of converted CSV data into InventoryItem.
-
-        """
-        if isinstance(data, bytes):
-            data = data.decode(encoding="utf-8")
-
-        keys = data.split("\n")[0]
-
-        if omit_inv_locs is None:
-            omit_inv_locs = ATOOLS_OMIT_INV_LOCS
-
-        if omit_item_names is None:
-            omit_item_names = ATOOLS_OMIT_ITEM_NAMES
-
-        # Keys= "Favorite?", "Icon", "Name", "Type", "Total Quantity Available", "Source", "Inventory Location"
-        # We know the structure of res to be Iterator[AllagonToolsInventoryCSV].
-        # _keys: list[str] = keys.strip().replace("?", "").lower().replace(" ", "_").split(",")
-        _keys: list[str] = ["favorite", "icon", "name", "type", "total_quantity_available", "source", "inventory_location"]
-        res: Iterator[AllagonToolsInventoryCSV] = csv.DictReader(data.split("\n")[1:], fieldnames=_keys)  # type: ignore[reportAssignmentType]
-        next(res)  # force bypass the header/keys
-        LOGGER.debug(
-            "<%s.%s> | Reading CSV data. | keys: %s | data size: %s",
-            __class__.__name__,
-            "_parse_atools_csv",
-            _keys,
-            len(data[len(keys) :]),
-        )
-        inventory: list[InventoryItem] = []
-        for entry in res:
-            if entry["name"].lower().startswith("free company credits") or entry["name"].lower() in omit_item_names:
-                LOGGER.debug("<%s.%s> | Skipping entry. | entry: %s", __class__.__name__, "_parse_atools_csv", entry["name"])
-                continue
-            # Given we are using item names; there is a "small" chance it will return incorrect items
-            # but it should find everything as it's directly from the game.
-            try:
-                item: Item = self.get_item(item=entry["name"], limit_results=1, match=95)
-            except MoogleLookupError:
-                LOGGER.warning("<%s.%s> | Failed to lookup item name. | item: %s", __class__.__name__, "_parse_atools_csv", entry["name"])
-                continue
-            # inv_item = InventoryItem(item_id=item.id, atools_data=entry, moogle=self)
-            inv_item = InventoryItem(item=item, atools_data=entry)
-            # If we have inventory locations to omit and our item is NOT in that list of locations, lets add it to our results.
-            if inv_item.location not in omit_inv_locs:
-                inventory.append(inv_item)
-
-        return inventory
 
     def _parse_makeplace_json(self, data: MakePlaceData) -> list[InventoryItem]:
         """Parses MakePlace JSON data structure into a list of :class:`Item`.
@@ -172,45 +106,38 @@ class MakePlace(Moogle):
 
         Parameters
         ----------
-        data: :class:`MakePlaceData`
+        data : :class:`MakePlaceData`
             The MakePlace JSON data to parse.
 
         Returns
         -------
-        :class:`list[Item]`
-            A list of :class:`Item`.
-
-        Raises
-        ------
-        :class:`MoogleLookupError`
-            If we are unable to find any of the Item IDs in the data provided for any reason.
+        :class:`list[InventoryItem]`
+            A list of :class:`InventoryItem`, one per Item ID with the `quantity` the layout needs.
 
         """
-        items: list[InventoryItem] = []
+        # Keyed by Item ID, so a repeated item adds to the quantity of the first instead of a new entry.
+        items: dict[int, InventoryItem] = {}
         keys: list[str] = ["interiorFixture", "interiorFurniture", "exteriorFixture", "exteriorFurniture"]
         bad_keys: list[str] = ["district", "side door"]
         for key in keys:
-            value: list[FurnitureFixtures] = data.get(key, None)
+            value: list[FurnitureFixtures] | None = data.get(key, None)
+            if value is None:
+                continue
+
             for entry in value:
                 if "type" in entry and entry["type"].lower() in bad_keys:
                     continue
                 try:
                     item = self.get_item(item=str(entry["itemId"]), limit_results=1)
-                    struct: AllagonToolsInventoryCSV = {"name" : item.name,
-                                                                    "type": "NQ",
-                                                                    "total_quantity_available" : 1,
-                                                                    "source": "makeplace",
-                                                                    "inventory_location": "0"}
-                    inv_item = InventoryItem(item, struct)
-                    for item_entry in items:
-                        if item_entry.item == inv_item:
-                            item_entry.quantity +=1
+                    self._add_wanted_item(items=items, item=item)
                 except MoogleLookupError:
-                        LOGGER.error("<%s.%s> | Failed Item lookup. | Value: %s",
-                                     __class__.__name__,
-                                     "_parse_makeplace_json",
-                                     str(entry["itemId"]))
-                        continue
+                    LOGGER.error(
+                        "<%s.%s> | Failed Item lookup. | Value: %s",
+                        __class__.__name__,
+                        "_parse_makeplace_json",
+                        str(entry["itemId"]),
+                    )
+                    continue
                 properties: FurnitureProperty | None = entry.get("properties")
                 if properties is not None:
                     colour: str | None = properties.get("color")
@@ -220,16 +147,7 @@ class MakePlace(Moogle):
                         try:
                             temp = ColorRef(colour[:-2])
                             item = self.get_item(item=temp.name.replace("_", " "), limit_results=1)
-                            struct: AllagonToolsInventoryCSV = {"name" : temp.name.replace("_", " "),
-                                                                "type": "NQ",
-                                                                "total_quantity_available": 1,
-                                                                "source": "makeplace",
-                                                                "inventory_location": "0"}
-                            inv_item = InventoryItem(item, struct)
-                            # Update our quantity...
-                            for item_entry in items:
-                                if item_entry.item == inv_item:
-                                    item_entry.quantity +=1
+                            self._add_wanted_item(items=items, item=item)
 
                         except ValueError:
                             LOGGER.error(
@@ -253,20 +171,31 @@ class MakePlace(Moogle):
                             except MoogleLookupError:
                                 LOGGER.error("<%s.%s> | Failed Item lookup. | Value: %s", __class__.__name__, "_parse_makeplace_json", temp)
                                 continue
-                            struct: AllagonToolsInventoryCSV = {"name" : item.name,
-                                                                "type": "NQ",
-                                                                "total_quantity_available": 1,
-                                                                "source": "makeplace",
-                                                                "inventory_location": "0"}
-                            inv_item = InventoryItem(item, struct)
-                            for item_entry in items:
-                                if item_entry.item == inv_item:
-                                    item_entry.quantity +=1
+                            self._add_wanted_item(items=items, item=item)
                         except MoogleLookupError:
                             LOGGER.error("<%s.%s> | Failed Item lookup. | Value: %s", __class__.__name__, "_parse_makeplace_json", temp)
                             continue
 
-        return items
+        return list(items.values())
+
+    @staticmethod
+    def _add_wanted_item(items: dict[int, InventoryItem], item: Item) -> None:
+        """Add a MakePlace furniture piece to our wanted items, or raise the quantity of its existing entry.
+
+        Parameters
+        ----------
+        items : :class:`dict[int, InventoryItem]`
+            The wanted items so far, keyed by Item ID.
+        item : :class:`Item`
+            The Final Fantasy 14 Item the MakePlace layout uses.
+
+        """
+        existing: InventoryItem | None = items.get(item.id)
+        if existing is not None:
+            existing.quantity += 1
+            return
+
+        items[item.id] = InventoryItem.from_obj(item, source="makeplace")
 
     def _parse_makeplace_item(
         self,
@@ -279,12 +208,12 @@ class MakePlace(Moogle):
 
         Parameters
         ----------
-        data: :class:`ShoppingItem`
+        data : :class:`ShoppingItem`
             The data to be parsed.
-        currency: :class:`ShoppingCurrency`
+        currency : :class:`ShoppingCurrency`
             A data struct to hold any currencies we need during parsing.
-        depth: :class:`int`, optional
-            Controls the Header size during recursive iteraction for the :class:`Item` name header, by default 0.
+        depth : :class:`int`, optional
+            Controls the Header size during recursive interaction for the :class:`Item` name header, by default 0.
 
         Returns
         -------
@@ -297,7 +226,7 @@ class MakePlace(Moogle):
         header = f"{depth * '#'}## __[{item.name}]({item.garland_tools_url})__ [{item.id}]"
         output.append(header)
         output.append(f"> Count: {data.get('count')}\n")
-        ingredients: list[ShoppingItem] = data.get("ingredients", [])
+        ingredients: dict[int, ShoppingItem] = data.get("ingredients", {})
         # This is just simply parsing the `Item` object.
         # Ingredient Information, Name, URL, ID and Count
         # Gathering...
@@ -310,15 +239,24 @@ class MakePlace(Moogle):
                     output.append(
                         f"> **Lv. {node.lvl}** | [{zone_name}, {node.area_name}]({node.garland_tools_url}) | `{node.coords}`\n",
                     )
+            else:
+                # Remove the gathering tag if for some reason no nodes exist but the flag was set.
+                output.pop()
+
         # Fishing...
-        if item.fishing is not None and isinstance(item.fishing.fishing_spot, FishingSpot):
+        if item.fishing is not None:
             LOGGER.debug("<%s.%s> | Parsing Fishing for Item | Item: %s", __class__.__name__, "_parse_makeplace_item", item)
-            output.append(f"#### **Fishing**: Angler URL -> {item.fishing.fishing_spot.angler_url}")
-            fishing_spot: FishingSpot = item.fishing.fishing_spot
-            place_name = fishing_spot.place_name.name if isinstance(fishing_spot.place_name, PlaceName) else fishing_spot.place_name
-            output.append(
-                f"> {place_name} | {fishing_spot.fishing_spot_category.name} | `{fishing_spot.x}, {fishing_spot.z}",
-            )
+            output.append(f"#### **Fishing**: Angler URL -> {item.fishing.angler_url}")
+            if item.fishing.fishing_spots is not None:
+                for spot in item.fishing.fishing_spots[:3]:
+                    place_name = spot.place_name.name if isinstance(spot.place_name, PlaceName) else spot.place_name
+                    output.append(
+                        f"> {place_name} | {spot.fishing_spot_category.name} | `{spot.x}, {spot.z}",
+                    )
+            else:
+                # Remove the fishing tag if ....
+                output.pop()
+
         # Spearfishing...
         if item.spear_fishing is not None:
             LOGGER.debug("<%s.%s> | Parsing SpearFishing for Item | Item: %s", __class__.__name__, "_parse_makeplace_item", item)
@@ -333,7 +271,8 @@ class MakePlace(Moogle):
         if item.mb_current is not None:
             LOGGER.debug("<%s.%s> | Parsing Universalis for Item | Item: %s", __class__.__name__, "_parse_makeplace_item", item)
             marketboard: CurrentData = item.mb_current
-            market_listing: CurrentDataEntries = sorted(marketboard.listings, key=lambda x: x.price_per_unit)[0]
+
+            market_listing: CurrentDataEntries = min(marketboard.listings, key=lambda x: x.price_per_unit)
             currency["marketboard_gil"] += market_listing.tax + market_listing.total
             # TODO(@k8thekat): Improve timestamp display, show date and time as UTC.
             if isinstance(market_listing.last_review_time, datetime.datetime):
@@ -407,10 +346,12 @@ class MakePlace(Moogle):
                 ingredients,
             )
             for entry in ingredients:
-                res = self._parse_makeplace_item(data=entry, currency=currency, depth=depth + 1)
-                # We want to insert a link/ref for the Item this ingredient is related to.
-                res[0][1:1] = [f"- **Crafting Ingredient for** [{item.name}]({item.name.lower().replace(' ', '-')}-{item.id})"]
-                output.extend(res[0])
+                ref_item: ShoppingItem | None = ingredients.get(entry)
+                if ref_item is not None:
+                    res = self._parse_makeplace_item(data=ref_item, currency=currency, depth=depth + 1)
+                    # We want to insert a link/ref for the Item this ingredient is related to.
+                    res[0][1:1] = [f"- **Crafting Ingredient for** [{item.name}]({item.name.lower().replace(' ', '-')}-{item.id})"]
+                    output.extend(res[0])
         return output, currency
 
     def _parse_makeplace_shopping(self, data: Shopping) -> Optional[list[str]]:
@@ -418,7 +359,7 @@ class MakePlace(Moogle):
 
         Parameters
         ----------
-        data: :class:`Shopping`
+        data : :class:`Shopping`
             Our MakePlace Shopping data from :class:`Moogle.makeplace_housing`.
 
         Returns
@@ -485,14 +426,14 @@ class MakePlace(Moogle):
 
         Parameters
         ----------
-        makeplace_data: :class:`MakePlaceData`
+        makeplace_data : :class:`MakePlaceData`
             The MakePlace JSON data.
-        atools_data: :class:`bytes | str`
+        atools_data : :class:`bytes | str`
             The Allagon Tools CSV data.
-        omit_inv_locs: :class:`Optional[list[InventoryLocationEnum]]`, optional
+        omit_inv_locs : :class:`Optional[list[InventoryLocationEnum]]`, optional
             The inventory location of the item to omit from our returned list, by default is None.
             - If `None`, will use the global `ATOOLS_OMIT_INV_LOCS`.
-        omit_item_names: :class:`Optional[list[str]]`, optional
+        omit_item_names : :class:`Optional[list[str]]`, optional
             Any item names to omit such as `Free Company Credits` as it's not apart of the XIV Item.json, by default [].
             - If `None`, will use the global `ATOOLS_OMIT_ITEM_NAMES`.
 
@@ -500,21 +441,32 @@ class MakePlace(Moogle):
         Returns
         -------
         :class:`list[InventoryItem]`
-            A list of Moogles Intution :class:`Item` objects representing the items not found in your inventory.
+            A list of :class:`InventoryItem` objects not found in your inventory, with `quantity` as the number still missing.
 
         """
-        have_items: list[InventoryItem] = self._parse_atools_csv(atools_data, omit_inv_locs=omit_inv_locs, omit_item_names=omit_item_names)
+        have_items: list[InventoryItem] = self.parse_atools_csv(
+            atools_data,
+            omit_inv_locs=ATOOLS_OMIT_INV_LOCS if omit_inv_locs is None else omit_inv_locs,
+            omit_item_names=ATOOLS_OMIT_ITEM_NAMES if omit_item_names is None else omit_item_names,
+        )
         want_items: list[InventoryItem] = self._parse_makeplace_json(makeplace_data)
+
+        # Total on hand per Item ID, as the same item can sit in several inventories (bag, retainer, storeroom..).
+        # We count into our own dict so the parsed inventory items keep their quantities.
+        on_hand: dict[int, int] = {}
         for inv_entry in have_items:
-            for want in want_items:
-                # We found an item we want in our inventory; so remove it from our want list.
-                # We want to make sure we have enough in our inventory. As Want Items will have duplicates of a
-                # single Item to simulate quantity needed.
-                if want.id == inv_entry.id and inv_entry.quantity > 0:
-                    want_items.remove(want)
-                    inv_entry.quantity -= 1
-                    break
-        return want_items
+            on_hand[inv_entry.id] = on_hand.get(inv_entry.id, 0) + inv_entry.quantity
+
+        missing: list[InventoryItem] = []
+        for want in want_items:
+            owned: int = on_hand.get(want.id, 0)
+            used: int = min(owned, want.quantity)
+            on_hand[want.id] = owned - used
+            want.quantity -= used
+            if want.quantity > 0:
+                missing.append(want)
+
+        return missing
 
     @overload
     async def makeplace_housing(self, items: list[Item], *, to_markdown: Literal[True]) -> Optional[list[str]]: ...
@@ -539,11 +491,11 @@ class MakePlace(Moogle):
 
         Parameters
         ----------
-        items: :class:`list[Item]`
+        items : :class:`list[Item]`
             A list of Final Fantasy 14 Item objects.
-        to_markdown: :class:`bool`, optional
+        to_markdown : :class:`bool`, optional
             Convert the resulting data into a Markdown style sheet, by default False.
-        **kwargs: :class:`Unpack[CurmarketBoardParams]`
+        **kwargs : :class:`Unpack[CurmarketBoardParams]`
             Any additional params to pass to `<UniversalisAPI.get_bulk_current_data()>`.
 
         Returns
@@ -572,20 +524,19 @@ class MakePlace(Moogle):
             # See if the item already exists; if not populate a generic `Crafting` dict for it.
             # else, we update the count and go to our next entry.
             if shopping["items"].get(item.id) is None:
-                shopping["items"][item.id] = {"item": item, "count": 1, "ingredients": []}
+                shopping["items"][item.id] = {"item": item, "count": 1, "ingredients": {}}
             else:
                 shopping["items"][item.id]["count"] += 1
                 continue
 
             # Recipe check, then update our Crafting struct related to key.
-            if item.recipe is not None:
-                # set up an ingredients list related to our Item.
-                item_ingredients: list[ShoppingItem] = shopping["items"][item.id].get("ingredients", [])
-                for recipe in item.recipe:
+            if item.jobrecipes is not None:
+                # set up an ingredients dict related to our Item, keyed by the ingredient's Item ID.
+                item_ingredients: dict[int, ShoppingItem] = shopping["items"][item.id].setdefault("ingredients", {})
+                for recipe in item.jobrecipes:
                     for ingredient in recipe:
-
                         # If the ingredient has a recipe; let's parse it's information.
-                        if ingredient[0].recipe is not None:
+                        if ingredient[0].jobrecipes is not None:
                             # We are going to access the "items" key only to update our parent level Item.
                             # print("Parsing ingredient Name | Count", ingredient[0].name, ingredient[1])
                             data: Shopping = await self.makeplace_housing(items=[ingredient[0]])
@@ -593,7 +544,7 @@ class MakePlace(Moogle):
                             if res is not None:
                                 # We update the count based upon the recipe ingredient amount at top level.
                                 res[ingredient[0].id]["count"] = ingredient[1]
-                                item_ingredients.extend(list(res.values()))
+                                item_ingredients.update(res)
                             else:
                                 continue
                         else:
@@ -606,134 +557,8 @@ class MakePlace(Moogle):
                                 ingredient[0].get_tradeshops()
                                 if ingredient[0].gathering is not None:
                                     await ingredient[0].gathering.get_gathering_nodes()
-                            item_ingredients.append({"item": ingredient[0], "count": ingredient[1], "ingredients": []})
+                            item_ingredients[ingredient[0].id] = {"item": ingredient[0], "count": ingredient[1], "ingredients": {}}
                     break
         if to_markdown is True:
             return self._parse_makeplace_shopping(data=shopping)
         return shopping
-
-
-
-class InventoryItem(Item):
-    """Represents an Item from a parsed Allagon Tools Inventory CSV file.
-
-    Attributes
-    ----------
-    name: :class:`str`
-        The name of the item.
-    id: :class:`int`
-        The item ID.
-    quality: :class:`Literal["HQ", "NQ"]`
-        The quality of the item, either HQ or NQ.
-    quantity: :class:`int`
-        The number of said item from the CSV data.
-    source: :class:`str`
-        Who has the item, typically a character, retainer or FC name.
-    location: :class:`InventoryLocationEnum`
-        What type of inventory the item is located, such as Bag, Saddlebag, Glamour chest...
-
-    """
-
-    name: str
-    id: int
-    quality: Literal["HQ", "NQ"]
-    quantity: int
-    source: str
-    location: InventoryLocation
-
-    _locations: ClassVar[dict[str, InventoryLocation]] = {
-        "armory": InventoryLocation.ARMORY,
-        "armoire": InventoryLocation.ARMOIRE,
-        "bag": InventoryLocation.BAG,
-        "currency": InventoryLocation.CURRENCY,
-        "crystals": InventoryLocation.CRYSTALS,
-        "equipped gear": InventoryLocation.EQUIPPED_GEAR,
-        "free company": InventoryLocation.FREE_COMPANY,
-        "glamour chest": InventoryLocation.GLAMOUR_CHEST,
-        "market": InventoryLocation.MARKET,
-        "premium saddlebag left": InventoryLocation.PREMIUM_SADDLEBAG_LEFT,
-        "premium saddlebag right": InventoryLocation.PREMIUM_SADDLEBAG_RIGHT,
-        "saddlebag left": InventoryLocation.SADDLEBAG_LEFT,
-        "saddlebag right": InventoryLocation.SADDLEBAG_RIGHT,
-        "housing interior placed": InventoryLocation.HOUSING_INTERIOR_PLACED,
-        "housing interior storeroom": InventoryLocation.HOUSING_INTERIOR_STORED,
-        "housing exterior placed": InventoryLocation.HOUSING_EXTERIOR_PLACED,
-        "housing exterior storeroom": InventoryLocation.HOUSING_EXTERIOR_STORED,
-    }
-
-    __slots__ = (
-        "inventory_location",
-        # "name",
-        "source",
-        "total_quantity_available",
-        "type",
-    )
-
-    # def __init__(self, item_id: int, data: AllagonToolsInventoryCSV, **kwargs: Unpack[ObjectParams]) -> None:
-    def __init__(self, item: Item, atools_data: AllagonToolsInventoryCSV) -> None:
-        """Build your InventoryItem object.
-
-        Parameters
-        ----------
-        item: :class:`int`
-            Our Moogle's Intuition :class:`Item` object.
-        atools_data: :class:`AllagonToolsInventoryCSV`
-            The JSON data.
-
-        """
-        # super().__init__(atools_data, moogle=kwargs["moogle"])
-        # self.id = item_id
-        self.item: Item = item
-        self.id = item.id
-        self.name = item.name
-        self._repr_keys = ["name", "id", "quality", "quantity", "location", "source"]
-        for key in self.__slots__:
-            value: Optional[int | bool | str] = atools_data.get(key, None)
-            if value is None:
-                continue
-
-            if key.lower() == "type":
-                if isinstance(value, str) and value.lower() == "nq":
-                    self.quality = "NQ"
-
-                elif isinstance(value, str) and value.lower() == "hq":
-                    self.quality = "HQ"
-
-            elif key.lower() == "total_quantity_available":
-                self.quantity = int(value)
-
-            elif key.lower() == "inventory_location" and isinstance(value, str):
-                self.location = self._convert_inv_loc_to_enum(location=value)
-
-            else:
-                setattr(self, key, value)
-
-    def __eq__(self, other: object) -> bool:
-        return super().__eq__(other=other)
-
-    def __hash__(self) -> int:
-        return super().__hash__()
-
-    def __lt__(self, other: object) -> bool:
-        return super().__lt__(other=other)
-
-    @staticmethod
-    def _convert_inv_loc_to_enum(location: str) -> InventoryLocation:
-        """Convert a provided location string from the Allagon Tools CSV into a :class:`InventoryLocationEnum`.
-
-        Parameters
-        ----------
-        location: :class:`str`
-            The inventory location string.
-
-        Returns
-        -------
-        :class:`InventoryLocationEnum`
-            The converted inventory location as an Enum.
-
-        """
-        for key, value in InventoryItem._locations.items():
-            if location.lower().startswith(key):
-                return value
-
-        return InventoryLocation.NULL

@@ -52,11 +52,11 @@ class Converter:
 
         Parameters
         ----------
-        data: :class:`dict[int, CurrencySpender]`
+        data : :class:`dict[int, CurrencySpender]`
             The resulting data from :class:`Moogle.currency_spender`.
-        sale_velocity_limit: :class:`int`, optional
+        sale_velocity_limit : :class:`int`, optional
             The minimum threshold for the sale velocity of the item, by default 1.
-        timefmt: :class:`str`, optional
+        timefmt : :class:`str`, optional
             The :class:`datetime.strftime()` format to use, by default "%d/%m | %H:%M(%Z)".
 
         Returns
@@ -109,11 +109,11 @@ class Converter:
 
         Parameters
         ----------
-        data: :class:`dict[int, ShoppingItem]`
+        data : :class:`dict[int, ShoppingItem]`
             The :class:`Recipe.get_crafting_cost()` data result.
-        recipe_item: :class:`Optional[Item]`, optional
+        recipe_item : :class:`Optional[Item]`, optional
             The :class:`Item` these ingredients belong to, if not included will omit header with related info, default is None.
-        currency: :class:`Optional[ShoppingCurrency]`, optional
+        currency : :class:`Optional[ShoppingCurrency]`, optional
             The currency information, by default None.
 
         Returns

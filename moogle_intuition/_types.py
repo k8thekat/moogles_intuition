@@ -25,7 +25,8 @@ from typing import TYPE_CHECKING, Any, Literal, NotRequired, Optional, TypedDict
 if TYPE_CHECKING:
     # import datetime
 
-    from async_universalis import DataCenter, UniversalisAPI, World
+    from async_universalis import UniversalisAPI
+    from async_universalis._enums import DataCenter, World
 
     from .ff14angler import Angler
     from .modules import Currency, Item, Moogle
@@ -53,6 +54,15 @@ class CSVParseParams(TypedDict):
 
 
 class ObjectParams(TypedDict):
+    """...
+
+    ``
+    moogle: Moogle
+    universalis: NotRequired[UniversalisAPI]
+    angler: NotRequired[Angler]
+    ``
+    """
+
     moogle: Moogle
     universalis: NotRequired[UniversalisAPI]
     angler: NotRequired[Angler]
@@ -85,7 +95,7 @@ class PartialItemData(TypedDict):
     singular: NotRequired[str]
     icon: NotRequired[int | str]
     description: NotRequired[str]
-    is_untradeable: NotRequired[bool]
+    is_untradable: NotRequired[bool]
     stack_size: NotRequired[int]
     level_item: NotRequired[int]
     item_ui_category: NotRequired[int]
@@ -187,7 +197,7 @@ class RecipeData(TypedDict):
     number: int
     craft_type: int  # CraftType
     recipe_level_table: Any  # RecipeLevelTable
-    item_result: Any  # Item - This value is the FINISHED FFXIVItem.item_id value.
+    item_result: int  # Item - This value is the FINISHED FFXIVItem.item_id value.
     amount_result: int
     ingredient0: Any  # Item
     amount_ingredient0: int
@@ -496,7 +506,7 @@ class FishingSpotData(TypedDict):
 
 
 class PlaceNameData(TypedDict):
-    id: int #Absolutely useless, it's an index value for relationship purposes to other tables.
+    id: int  # Absolutely useless, it's an index value for relationship purposes to other tables.
     name: str
     name_no_article: str
 
@@ -506,9 +516,8 @@ class GetItemParams(TypedDict, total=False):
     limit_results: int
 
 
-
 class SpearFishingItemData(TypedDict):
-    id: int #Absolutely useless, it's an index value for relationship purposes to other tables.
+    id: int  # Absolutely useless, it's an index value for relationship purposes to other tables.
     description: str
     item: int
     gathering_item_level: int
@@ -518,7 +527,7 @@ class SpearFishingItemData(TypedDict):
 
 
 class SpearFishingNotebookData(TypedDict):
-    id: int #Absolutely useless, it's an index value for relationship purposes to other tables.
+    id: int  # Absolutely useless, it's an index value for relationship purposes to other tables.
     gathering_level: int
     is_shadow_node: bool
     territory_type: int
@@ -550,7 +559,7 @@ class Shopping(TypedDict, total=False):
     total_item_count: int
     # marketboard_gil: int
     items: dict[int, ShoppingItem]
-    "item_id : `<MakePlaceItem>`"
+    "item_id : `<ShoppingItem>`"
     currencies: ShoppingCurrency
     " `<Currency.id>` : count(int)"
 
@@ -559,11 +568,13 @@ class ShoppingItem(TypedDict):
     item: Item
     count: int
     ingredients: NotRequired[dict[int, ShoppingItem]]
+    "Structure -> item_id : `<ShoppingItem>`"
 
 
 class ShoppingCurrency(TypedDict):
     marketboard_gil: int
     currencies: dict[int, int]
+
 
 class HTMLKeys(TypedDict):
     replace: str

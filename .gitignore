@@ -134,9 +134,11 @@ dmypy.json
 *.sqlite3
 
 # Cache
-cache/
+.cache/
 
-# Project specific
-*logs
-*local_data/
+# Project specific, ignored files and folders take a `.` prefix
+.logs/
+.local_data/
+.responses/
+.local.ini
 */xiv_datamining*

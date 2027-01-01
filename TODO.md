@@ -22,7 +22,6 @@ The current issues and TODOs for `Moogle Intuition`.
 
 
 ## Issues:
-- `development` HEAD doesn't import. `modules.py` imports `FishingDataPartial`, which only exists in the uncommitted `ff14angler/_types.py`.
 - `Recipe.get_base_materials()` returns wrong totals.
     - The loop variable `count` shadows the `count` parameter, so `count=10` returns the same as `count=1`.
     - `results.update()` overwrites materials shared between pre-crafts. Iron Lance gives 3 Iron Ore and 2 Ice Shard, should be 6 and 3.

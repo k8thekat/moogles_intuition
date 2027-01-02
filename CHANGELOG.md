@@ -1,3 +1,226 @@
+# Version - 4.1.1-dev - [42dba80](https://github.com/k8thekat/moogles_intuition/commit/42dba80)
+- *Claude AI-Assisted*
+
+## Release notes
+- `Recipe.get_base_materials()` returns the right totals, with each pre-craft rounded up to whole crafts.
+- `Recipe.get_crafting_cost()` and `Recipe.total_ingredient_quantity` count whole crafts of a pre-craft too.
+- `Moogle.get_suggested_price()` reports the World or DataCenter and the quality asked for.
+- `Moogle.get_suggested_price()` raises `MoogleLookupError` for an item with no listings or no sale history.
+- `Item.gathering` is set for gatherable items. It was `None` for every item.
+- `Fishing.fishing_spots` leaves out a spot with no place name.
+- `Fish.get_angler_data()` fetches the FF14 Angler maps when the build couldn't reach the site.
+- Market data is no longer read from the 2 day GarlandTools cache.
+- `Moogle.get_item()` accepts `match` with any `limit_results`.
+- Added `py.typed`.
+
+## Issue fixes
+
+### moogle_intuition/modules.py
+- Fixed `Recipe.get_base_materials()` returning wrong totals.
+	- It ignored `count` and overwrote a material two pre-crafts share.
+	- A pre-craft is totalled, then rounded up to whole crafts.
+- Fixed `Recipe.get_crafting_cost()` ignoring how many a pre-craft makes.
+- Changed `Recipe.total_ingredient_quantity` to total `get_base_materials()`.
+- Fixed `Moogle.get_suggested_price()` reporting `UNK` and `NQ`.
+	- It raises `MoogleLookupError` with no listings or no sale history.
+	- It keeps every entry when `filter_results` removes them all.
+- Fixed `Item.gathering` being `None` for every item.
+	- `Gathering.quest` is read from `required_quest`, the `quest` column is gone.
+- Removed spots with no place name from `Fishing._get_fishing_spots()`.
+- Added `Moogle._get_angler_maps()`, `Fish.get_angler_data()` calls it when the maps are missing.
+- Changed `Moogle()` to give `UniversalisAPI` the session it was passed.
+	- It was given the GarlandTools `CachedSession`.
+- Fixed `Moogle.get_item()`'s overloads.
+	- An `int` for `limit_results` is typed `Item | list[Item]`.
+- Removed an unneeded `# pyright: ignore`.
+
+### moogle_intuition/ext/allagan_tools/__init__.py
+- Removed three unneeded `# pyright: ignore` comments from `get_inv_item()`.
+
+### moogle_intuition/__init__.py
+- Bumped the version to `4.1.1-dev`.
+
+### moogle_intuition/_types.py
+- Added `required_quest` and `unknown0` to `GatheringData`, `quest` is optional.
+
+### moogle_intuition/py.typed, MANIFEST.in
+- Added `py.typed` and included it in the package.
+
+### TODO.md
+- Removed the fixed issues, added three open issues.
+
+## TODO cleanup
+
+### TODO.md
+- Removed the import issue, `development` imports since `919ca2c`.
+
+## Development files
+
+### unit_test.py
+- Added a build test script.
+
+### NOTES.md
+- Added notes on version bumps and commit structure.
+
+### moogle_intuition/ff14angler/ff14angler_fish.json
+- Added the merged FF14 Angler fish data, a response file for development.
+
+## Moved onto neko_devkit
+
+### local.py
+- Replaced the copied helpers with the neko_devkit imports.
+- Moved `csv_parse()` out of the removed `Local` class.
+- Added `MoogleLauncher` for the `-dev` flag.
+- Added a `build()` function for the `-build` flag.
+- Moved the launch code under a `__main__` check.
+- Changed the dumps folder to `.local_data/dumps`.
+
+### pyproject.toml
+- Swapped `asqlite` for `neko-devkit`, pinned to v0.5.0.
+- Added Ruff's numpy docstring convention.
+- Moved Ruff's rule lists under `[tool.ruff.lint]`.
+	- Ruff warns about the old spelling.
+- Updated Pyright's log folder exclude.
+- Added the `[tool.land_check]` settings.
+
+### uv.lock
+- Updated for the new dev dependency.
+
+### .gitignore
+- Changed the ignored names to the `.` prefix.
+
+### .responses
+- Renamed from `_responses`.
+
+### .vscode/tasks.json
+- Added the docstring tasks, which run neko_devkit's commands.
+
+## Inventory crafting and recipe lookups
+- Added a space before the colon in docstring parameters and attributes.
+	- Pylance shows a raw `%%REF` placeholder without it.
+
+### moogle_intuition/modules.py
+- Added `Item.material_for` and `Item.get_recipes()`.
+	- Backed by a new item to recipe lookup built on `Moogle.build()`.
+- Added `Recipe.get_base_materials()`.
+- Added `Builder.get_items_by_ui_category()`.
+- Fixed `get_history_marketboard_bulk()` returning an empty list.
+- Fixed `amount_ingredient` values of 0 not being set to None.
+- Fixed `_get_fishing_spots()` accepting an empty spot list.
+- Fixed a bad format code in the history marketboard error log.
+- Switched crafting cost and ingredient totals to `Item.recipe`.
+- Defaulted `PlaceName.name` to `name_no_article`, then an empty string.
+- Added the Item ID to unknown enum warnings.
+- Renamed `is_untradeable` to `is_untradable`.
+- Added docstrings to the private lookup helpers and dunder methods.
+- Reworded the `JobRecipe` attribute docstrings.
+
+### moogle_intuition/_types.py
+- Renamed `is_untradeable` to `is_untradable`.
+- Typed `RecipeData.item_result` as an `int`.
+- Moved the `DataCenter` and `World` imports to `async_universalis._enums`.
+
+### moogle_intuition/_enums.py
+- Added `EquipSlotCategory.offhand_tool`.
+
+### moogle_intuition/ext/allagan_tools/__init__.py
+- Renamed `Recipe` to `InventoryRecipe` and `JobRecipe` to `InventoryJobRecipe`.
+- Added `AllaganTools.get_inv_item()`.
+- Added `InventoryItem.get_recipes()`.
+- Added `InventoryRecipe.get_crafting_cost()`, which deducts from an inventory.
+- Added `InventoryRecipe.total_ingredient_quantity`.
+- Changed `inventory_crafting()` to take `inventory`, `missing` and `used` arguments.
+- Made `atools_data` optional on `InventoryItem`.
+	- Missing values default to NQ, a quantity of 1 and `InventoryLocation.NULL`.
+- Defaulted `parse_atools_csv()` omit lists to the module globals.
+	- Passing None now keeps every item.
+
+### moogle_intuition/ext/allagan_tools/_enums.py
+- Added `InventoryLocation.RETAINER`, `HOUSING` and `HOUSING_INTERIOR_APPEARANCE`.
+- Renumbered the housing locations to 91 through 94.
+- Added `__all__`.
+
+### moogle_intuition/ext/allagan_tools/_types.py
+- Made `RecipeCrafting.inventory` required.
+
+### moogle_intuition/ext/makeplace/__init__.py
+- Changed `MakePlace` to inherit from `AllaganTools`.
+	- Uses its `parse_atools_csv()` and `InventoryItem`.
+- Removed the Allagan Tools CSV parser, omit lists and `InventoryItem`.
+- Fixed `_parse_makeplace_json()` always returning an empty list.
+- Merged repeated MakePlace items into one entry with a quantity.
+- Fixed `create_itemlist()` changing the parsed inventory quantities.
+	- It now returns each missing item with the quantity still needed.
+- Added `__version__` and `version_info`.
+- Changed shopping `ingredients` from a list to a dict.
+	- `makeplace_housing()` now fills it by Item ID.
+- Updated to `fishing_spots` and `jobrecipes`.
+
+### moogle_intuition/ext/makeplace/_enums.py
+- Removed the duplicate `InventoryLocation` enum.
+
+### moogle_intuition/ff14angler/__init__.py
+- Added `Angler.build_enff14angler_json()`.
+	- Merges the scraped location files into one fish keyed dict.
+- Added `Angler._load_json()`.
+- Switched the scraped location data to `FishingDataPartial`.
+- Moved the `pathlib` import into the type checking block.
+
+### moogle_intuition/ff14angler/_types.py
+- Renamed `FishingData` to `FishingDataPartial`.
+- Added `FishingData` and `LocationData` for the merged fish data.
+
+### local.py
+- Moved the file helpers into a `Local` class.
+- Added an `SQLHandler` class for `asqlite`.
+- Added inventory crafting and marketboard test functions.
+- Removed the old tradeshop and parse test functions.
+- Changed `--upgrade` to run `uv` without a shell.
+- Suppressed `KeyboardInterrupt` on the `-local` and `-dev` runs.
+
+### numpy_template/numpy.mustache
+- Added a space before the parameter colon.
+
+### .vscode/settings.json
+- Enabled reStructuredText support in Pylance.
+
+### pyproject.toml
+- Added `asqlite` as a dev dependency.
+- Ignored ruff `TD002`.
+- Excluded hidden folders, `node_modules`, `__pycache__` and `local.py` from Pyright.
+- Excluded `local.py` from Ruff and the check hook.
+- Turned on Ruff's preview formatter.
+	- Matches the editor, which keeps hugged brackets.
+
+### uv.lock
+- Updated `async-universalis` to 6.0.0.dev0.
+- Added `asqlite`.
+
+### CONTRIBUTING.md
+- Updated the commit message structure for `neko-changelog`.
+- Added a version bump section.
+
+### TODO.md
+- Removed the base ingredient breakdown feature.
+- Added the known issues.
+
+## Build without FF14 Angler
+
+### moogle_intuition/modules.py
+- Fixed `Moogle.build()` failing when FF14 Angler can't be reached.
+	- The three angler maps stay `None`, and the error is logged.
+- Fixed `Fish.angler_id` and `Fish.name` being unset without a fish map.
+- Fixed `FishingSpot.angler_url` raising without a location ID.
+
+### moogle_intuition/ff14angler/__init__.py
+- Fixed `Angler.get_fish_id_mapping()` raising on a failed request.
+	- Returns `None`, as `get_location_id_mapping()` does.
+
+## neko_devkit 0.5.0
+
+### .github/workflows/changelog.yml
+- Moved the neko_devkit pin to v0.5.0.
+
 # Version - 4.1.0-dev - [a149689](https://github.com/k8thekat/moogles_intuition/commit/a149689)
 ## License metadata
 - *Claude AI-Assisted*

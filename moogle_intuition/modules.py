@@ -24,6 +24,7 @@ import base64
 import csv
 import json
 import logging
+import math
 import pathlib
 import statistics
 from typing import (
@@ -80,7 +81,7 @@ if TYPE_CHECKING:
     from types import TracebackType
 
     from aiohttp import ClientResponse
-    from aiohttp.client import _RequestOptions as AiohttpRequestOptions  # pyright: ignore[reportPrivateUsage]
+    from aiohttp.client import _RequestOptions as AiohttpRequestOptions
     from async_garlandtools._types import IDCount, Item as GTItem, ItemResponse, Node, NodeResponse, PartialTypeIDObj, TradeShops
     from async_universalis import CurrentDataEntries, HistoryDataEntries
 
@@ -458,7 +459,7 @@ class Generic:
     _gathering_items: dict[str, DataTypeAliases]
     # Using flipped keys in the item_dict for faster lookup of an item.
     _gathering_items_ref: dict[str | int, str | int]
-    "Useful for Gathering ID -> Item ID lookups. `gathering_id[str]` : `item_id[int]`"
+    "Useful for Item ID -> Gathering ID lookups. `item_id[int]` : `gathering_id[str]`"
     _gathering_item_levels: dict[str, DataTypeAliases]
 
     # Fishing Related
@@ -1611,6 +1612,8 @@ class Moogle(Generic):
             A pre-existing `<async_garlandtools.GarlandToolsAsync>` object if applicable, by default None.
 
         """
+        # Universalis keeps the session we were handed, as market data must not come out of the GarlandTools cache.
+        universalis_session: Optional[aiohttp.ClientSession | CachedSession] = session
         if garlandtools is None:
             if isinstance(session, CachedSession):
                 self._garlandtools = GarlandToolsAsync(session=session)
@@ -1622,7 +1625,7 @@ class Moogle(Generic):
             self._garlandtools = garlandtools
 
         if universalis is None:
-            self._universalis = UniversalisAPI(session=session)
+            self._universalis = UniversalisAPI(session=universalis_session)
         else:
             self._universalis = universalis
 
@@ -1742,7 +1745,7 @@ class Moogle(Generic):
         self._gathering_items_ref = self._builder._reference_dict(
             data=self._gathering_items,
             value_get="item",
-            flip_key_value=False,
+            flip_key_value=True,
         )
         self._gathering_item_levels = self._builder._load_json(path=DATA_PATH.joinpath("gathering_item_level.json"))
 
@@ -1754,6 +1757,12 @@ class Moogle(Generic):
         self._angler_loc_map = None
         self._angler_invert_loc_map = None
         self._angler_fish_map = None
+        await self._get_angler_maps()
+
+        return self
+
+    async def _get_angler_maps(self) -> None:
+        """Fetches the FF14 Angler location and fish maps, the maps are left as they were when the site can't be reached."""
         try:
             locs: tuple[dict[str, int], dict[int, str]] | None = await self._angler.get_location_id_mapping(include_inverted_map=True)
             if locs is not None:
@@ -1761,9 +1770,7 @@ class Moogle(Generic):
                 self._angler_invert_loc_map = locs[1]
             self._angler_fish_map = await self._angler.get_fish_id_mapping()
         except (aiohttp.ClientError, TimeoutError) as e:
-            LOGGER.error("<%s.%s> | Failed to reach FF14 Angler. | Exception: %s", __class__.__name__, "build", e)
-
-        return self
+            LOGGER.error("<%s.%s> | Failed to reach FF14 Angler. | Exception: %s", __class__.__name__, "_get_angler_maps", e)
 
     async def clean_up(self) -> None:
         """Handles deconstruction of :class:`Moogle`."""
@@ -1818,7 +1825,11 @@ class Moogle(Generic):
     def get_item(self, item: str, *, limit_results: Literal[1], match: int = ...) -> Item: ...
 
     @overload
-    def get_item(self, item: str, *, limit_results: int = ...) -> list[Item]: ...
+    def get_item(self, item: str, *, match: int = ...) -> list[Item]: ...
+
+    # Only a literal `1` can be told apart from any other number, so an `int` is typed as both.
+    @overload
+    def get_item(self, item: str, *, limit_results: int, match: int = ...) -> Item | list[Item]: ...
 
     def get_item(self, item: str, *, limit_results: int = 10, match: int = 80) -> Item | list[Item]:
         """Retrieves a possible match to the `item_name` or `item_id` parameter as an FFXIV Item.
@@ -1835,7 +1846,7 @@ class Moogle(Generic):
         Returns
         -------
         :class:`Item | list[Item]`
-            A list or single entry of an Item.
+            A single Item when `limit_results` is 1, otherwise a list of them.
 
         Raises
         ------
@@ -2344,12 +2355,20 @@ class Moogle(Generic):
             A string including the item name, quality, world, sample size, current highest price and lowest price,
             mean price diff for current and recent history and suggested stack sizing.
 
+        Raises
+        ------
+        :class:`MoogleLookupError`
+            If the item has no current listings or no recent sale history.
+
         """
         if isinstance(item, str):
             item = int(item)
 
         # Get a bulk of data to check average price/stack and other information to make a suggested price.
         res: CurrentData = await self._universalis.get_current_data(item=item, **kwargs)
+        # A price can't be suggested without something to compare.
+        if len(res.listings) == 0 or len(res.recent_history) == 0:
+            raise MoogleLookupError(str(item), "item", "get_suggested_price", self)
 
         stacksize: int = 0
         optimal_stacksize: str = "UNK"
@@ -2369,8 +2388,11 @@ class Moogle(Generic):
         if filter_results:
             cur_listings.extend(entry for entry in sorted_cur_listings if entry.price_per_unit < (res.current_average_price * 2))
             history_listings.extend(entry for entry in sorted_history_listings if entry.price_per_unit < (res.average_price * 2))
-        else:
+
+        # We keep every entry when the filter is off, and when the filter leaves nothing.
+        if len(cur_listings) == 0:
             cur_listings = sorted_cur_listings
+        if len(history_listings) == 0:
             history_listings = sorted_history_listings
 
         # Let's get the middle price point
@@ -2400,14 +2422,15 @@ class Moogle(Generic):
         except MoogleLookupError:
             name = "UNK"
 
-        world_or_dc = World.UNK
-        if kwargs.get("world_or_dc") is None:
-            if res.world_name is not None:
-                world_or_dc = res.world_name
-            elif res.dc_name is not None:
-                world_or_dc = res.dc_name
+        # We report the World or DataCenter the data came back for, and fall back to the one asked for.
+        world_or_dc: DataCenter | World | str = kwargs.get("world_or_dc") or World.UNK
+        if res.world_name is not None:
+            world_or_dc = res.world_name
+        elif res.dc_name is not None:
+            world_or_dc = res.dc_name
 
-        item_quality = "NQ"
+        # The quality asked for wins, otherwise we go by the cheapest listing.
+        item_quality: Literal["HQ", "NQ"] = kwargs.get("item_quality", "NQ")
         if kwargs.get("item_quality") is None and res.listings[0].hq is True:
             item_quality = "HQ"
 
@@ -2908,7 +2931,8 @@ class Item(Object):
             return None
 
         data: Optional[DataTypeAliases] = self._moogle._gathering_items.get(str(key), None)
-        if data is None or ("gathering_item_level" not in data or "quest" not in data or "is_hidden" not in data):
+        # `fishing_spot` is a key of the fish data only, checking for it tells a type checker this is gathering data.
+        if data is None or ("gathering_item_level" not in data or "is_hidden" not in data or "fishing_spot" in data):
             raise MoogleLookupError(str(key), "item_id", "_is_gatherable", self)
         return Gathering(data=data, item=self, moogle=self._moogle)
 
@@ -3604,6 +3628,12 @@ class Recipe(Object):
 
         Retrieve Item, Marketboard, Vendor and Tradeshop information and returns the data in a useful structure.
 
+        .. note::
+            The "ingredients" of a pre-craft are counted for the fewest crafts that cover the quantity needed.
+            - A pre-craft that makes 3 per craft is crafted once when 3 or fewer are needed.
+            - Each use of a pre-craft is rounded by itself, see :class:`Recipe.get_base_materials()` for totals across the whole Recipe.
+
+
         Parameters
         ----------
         count : :class:`int`, optional.
@@ -3641,8 +3671,12 @@ class Recipe(Object):
                 await item.get_current_marketboard(**kwargs)
 
             # This is for the item if it has it's own recipe
-            if item.recipe is not None:
-                res: dict[int, ShoppingItem] | None = await item.recipe.get_crafting_cost(count=ingredient[1] * count, **kwargs)
+            recipe: Optional[Recipe] = item.recipe
+            if recipe is not None:
+                # A pre-craft is crafted the fewest times that covers the quantity needed, as some recipes make more than 1.
+                # Some recipes have an `amount_result` of 0, we treat those as 1.
+                crafts: int = math.ceil(ingredient[1] * count / max(recipe.amount_result, 1))
+                res: dict[int, ShoppingItem] | None = await recipe.get_crafting_cost(count=crafts, **kwargs)
                 if res is not None:
                     results[item.id]["ingredients"] = res
 
@@ -3650,6 +3684,11 @@ class Recipe(Object):
 
     def get_base_materials(self, *, count: int = 1) -> dict[int, ShoppingItem]:
         """Create an array containing all of the base ingredients for a :class:`Recipe` including all pre-crafts.
+
+        .. note::
+            A pre-craft is crafted the fewest times that covers what the whole :class:`Recipe` needs of it.
+            - A pre-craft that makes 3 per craft is crafted once when 3 or fewer are needed.
+
 
         Parameters
         ----------
@@ -3665,34 +3704,52 @@ class Recipe(Object):
         ```
 
         """
-        results: dict[int, ShoppingItem] = {}
-        for ingredient, count in self:
-            # No recipe; so a simple update will suffice.
-            if ingredient.recipe is None:
-                # Update count, due to existing.
-                if ingredient.id in results:
-                    entry: ShoppingItem | None = results.get(ingredient.id)
-                    if entry is None:
-                        continue
-                    entry["count"] += count
-                else:
-                    # Otherwise, add to our array.
-                    results[ingredient.id] = {"item": ingredient, "count": count}
-            else:
-                results.update(ingredient.recipe.get_base_materials(count=count))
+        # First we find every pre-craft and count how many ingredient entries ask for it.
+        pre_crafts: dict[int, Recipe] = {}
+        uses: dict[int, int] = {}
+        recipes: list[Recipe] = [self]
+        while len(recipes) > 0:
+            for ingredient, _ in recipes.pop():
+                if ingredient.id in pre_crafts:
+                    uses[ingredient.id] += 1
+                    continue
 
-        return results
+                recipe: Optional[Recipe] = ingredient.recipe
+                if recipe is None:
+                    continue
+
+                pre_crafts[ingredient.id] = recipe
+                uses[ingredient.id] = 1
+                recipes.append(recipe)
+
+        # Then we add up what is needed of every ingredient.
+        # A pre-craft waits until everything that asks for it has been added, so it's rounded up to whole crafts once.
+        results: dict[int, ShoppingItem] = {}
+        crafts: list[tuple[Recipe, int]] = [(self, count)]
+        while len(crafts) > 0:
+            recipe, quantity = crafts.pop()
+            for ingredient, amount in recipe:
+                if ingredient.id in results:
+                    results[ingredient.id]["count"] += amount * quantity
+                else:
+                    results[ingredient.id] = {"item": ingredient, "count": amount * quantity}
+
+                if ingredient.id not in pre_crafts:
+                    continue
+
+                uses[ingredient.id] -= 1
+                if uses[ingredient.id] == 0:
+                    pre_craft: Recipe = pre_crafts[ingredient.id]
+                    # Some recipes have an `amount_result` of 0, we treat those as 1.
+                    crafts.append((pre_craft, math.ceil(results[ingredient.id]["count"] / max(pre_craft.amount_result, 1))))
+
+        # Only the base ingredients are returned, the pre-crafts were just for counting.
+        return {item_id: entry for item_id, entry in results.items() if item_id not in pre_crafts}
 
     @property
     def total_ingredient_quantity(self) -> int:
-        """The cummilative total of every ingredient and it's quantity."""
-        val = 0
-        for item, quantity in self:
-            if item.recipe is not None:
-                val += item.recipe.total_ingredient_quantity
-                continue
-            val += quantity
-        return val
+        """The cummilative total of every base ingredient and it's quantity, see :class:`Recipe.get_base_materials()`."""
+        return sum(entry["count"] for entry in self.get_base_materials().values())
 
 
 class Fish(Object):
@@ -3750,6 +3807,10 @@ class Fish(Object):
         # Both stay `None` when the build couldn't reach FF14 Angler, or the fish has no item.
         self.angler_id = None
         self.name = None
+        self._set_angler_id()
+
+    def _set_angler_id(self) -> None:
+        """Sets `name` and `angler_id` from the FF14 Angler fish map, if :class:`Moogle` has the map."""
         if self._moogle._angler_fish_map is not None:
             try:
                 item_data: DataTypeAliases | None = self._moogle._items.get(str(self.item_id))
@@ -3758,7 +3819,7 @@ class Fish(Object):
                     self.angler_id = self._moogle._angler_fish_map.get(name)
                     self.name = name
             except MoogleLookupError:
-                LOGGER.error("<%s.%s> | Failed to lookup Item ID | Item ID: %s", __class__.__name__, "__init__", self.item_id)
+                LOGGER.error("<%s.%s> | Failed to lookup Item ID | Item ID: %s", __class__.__name__, "_set_angler_id", self.item_id)
                 return
 
     @overload
@@ -3794,6 +3855,11 @@ class Fish(Object):
             self._moogle._angler_fish_map,
             self.name,
         )
+        # The build couldn't reach FF14 Angler, so we ask for the maps again.
+        if self._moogle._angler_fish_map is None:
+            await self._moogle._get_angler_maps()
+            self._set_angler_id()
+
         if self._moogle._angler_fish_map is None:
             return None
 
@@ -4010,7 +4076,9 @@ class Fishing(Fish):
         data: Optional[list[int]] = self._moogle._fishing_spots_ref.get(str(self.item_id), None)
         if data is None or len(data) == 0:
             raise MoogleLookupError(str(self.item_id), "fishing_spot_id", "_get_fishing_spots", self)
-        return [self._get_fishing_spot_byid(entry) for entry in data]
+        # A spot with a `place_name` of 0 isn't a place in the game, so we leave it out.
+        spots: list[FishingSpot] = [self._get_fishing_spot_byid(entry) for entry in data]
+        return [spot for spot in spots if spot.place_name != 0]
 
     @property
     def fishing_spots(self) -> Optional[list[FishingSpot]]:
@@ -4452,7 +4520,7 @@ class Gathering(Object):
     gathering_item_level : :class:`GatheringLevel`
         The item level of the Item and the Stars required if any.
     quest : :class:`bool`
-        If the item is from a quest or not.
+        If the item needs a quest to be gathered or not.
     is_hidden : :class:`bool`
         If the item is hidden or not.
     item : :class:`Item`
@@ -4517,6 +4585,11 @@ class Gathering(Object):
 
             elif key in ["is_hidden", "quest"] and isinstance(value, int):
                 setattr(self, key, bool(value))
+
+        # The sheet has no `quest` column anymore, it names the quest an item needs in `required_quest`.
+        # - A `gathering_item.json` built before the column was named calls it `unknown0`.
+        if "quest" not in data:
+            self.quest = bool(data.get("required_quest", data.get("unknown0", 0)))
 
     async def get_gathering_nodes(self, *, count: int = 5, fetch_data: bool = False) -> Optional[list[GatheringNode]]:
         """Parses GarlandTools data and retrieves Gathering Node information, if applicable.

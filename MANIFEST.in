@@ -1,1 +1,2 @@
 include moogle_intuition/ff14angler/*
+include moogle_intuition/py.typed

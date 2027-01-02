@@ -116,9 +116,9 @@ class AllaganTools(Moogle):
             If we are unable to find the item parameter provided for any reason.
 
         """
-        res: MoogleItem | list[MoogleItem] = super().get_item(item=item, limit_results=limit_results, match=match)  # pyright: ignore[reportArgumentType]
+        res: MoogleItem | list[MoogleItem] = super().get_item(item=item, limit_results=limit_results, match=match)
         if isinstance(res, list):
-            return [InventoryItem.from_obj(entry) for entry in res]  # pyright: ignore[reportUnknownArgumentType, reportUnknownVariableType]
+            return [InventoryItem.from_obj(entry) for entry in res]
 
         return InventoryItem.from_obj(res)
 

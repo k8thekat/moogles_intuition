@@ -85,7 +85,9 @@ class GatheringData(TypedDict):
     id: int
     item: int  # Row
     gathering_item_level: int  # GatheringItemLevelConvertTable
-    quest: bool  # Quest
+    quest: NotRequired[bool]  # Quest, the sheet dropped this column.
+    required_quest: NotRequired[int]  # Quest, `unknown0` in a file built before the column was named.
+    unknown0: NotRequired[int]
     is_hidden: int
 
 
